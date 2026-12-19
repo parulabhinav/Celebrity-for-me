@@ -7,6 +7,7 @@ import { otpDelivery } from '../../src/modules/auth/otpDelivery.js';
 import { encryptAes256Gcm, hashPassword } from '../../src/shared/security/crypto.js';
 import { signAccessToken } from '../../src/shared/security/jwt.js';
 import { generateTotpCode, generateTotpSecretBase32 } from '../../src/shared/security/totp.js';
+import { registerVerifiedViaOtp } from '../helpers/testAuth.js';
 
 function uniqueEmail(prefix: string): string {
   return `${prefix}-${randomUUID()}@example.com`;
@@ -17,16 +18,17 @@ describe('Phase 4 Authentication, Users & RBAC integration', () => {
     await closePool();
   });
 
-  it('Auth flow: Register -> Login -> GET/PATCH /users/me -> Refresh -> Sessions -> Logout', async () => {
+  it('Auth flow: Register (3-step OTP) -> Login -> GET/PATCH /users/me -> Refresh -> Sessions -> Logout', async () => {
     const email = uniqueEmail('flow');
     const password = 'Password123!';
 
-    const regRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({ email, password, name: 'Test Customer' });
-    expect(regRes.status).toBe(201);
-    expect(regRes.body.success).toBe(true);
-    expect(regRes.body.data.user.roles).toEqual(['customer']);
+    const regData = await registerVerifiedViaOtp({
+      email,
+      password,
+      name: 'Test Customer',
+      deviceName: 'Initial Client',
+    });
+    expect(regData.user.roles).toEqual(['customer']);
 
     const loginRes = await request(app)
       .post('/api/v1/auth/login')
@@ -68,7 +70,7 @@ describe('Phase 4 Authentication, Users & RBAC integration', () => {
       .get('/api/v1/auth/sessions')
       .set('Authorization', `Bearer ${newAccessToken}`);
     expect(sessionsRes.status).toBe(200);
-    expect(sessionsRes.body.data.sessions).toHaveLength(1);
+    expect(sessionsRes.body.data.sessions.length).toBeGreaterThanOrEqual(1);
 
     const logoutRes = await request(app)
       .post('/api/v1/auth/logout')
@@ -84,10 +86,79 @@ describe('Phase 4 Authentication, Users & RBAC integration', () => {
     expect(postLogoutMe.status).toBe(401);
   });
 
+  it('Email verification gate & 3-step forgot-password OTP flow', async () => {
+    const email = uniqueEmail('unverified');
+    const password = 'Password123!';
+
+    // Legacy register leaves email_verified_at NULL -> login is rejected with 403 until verified
+    const regRes = await request(app).post('/api/v1/auth/register').send({ email, password });
+    expect(regRes.status).toBe(201);
+
+    const blockedLogin = await request(app).post('/api/v1/auth/login').send({ email, password });
+    expect(blockedLogin.status).toBe(403);
+    expect(blockedLogin.body.error.code).toBe('AUTH_FORBIDDEN');
+
+    let capturedCode = '';
+    const spy = vi.spyOn(otpDelivery, 'sendEmailOtp').mockImplementation(async (payload) => {
+      capturedCode = payload.code;
+    });
+
+    await request(app).post('/api/v1/auth/otp/request').send({ email, purpose: 'verify_email' });
+    const verified = await request(app)
+      .post('/api/v1/auth/otp/verify')
+      .send({ email, purpose: 'verify_email', code: capturedCode });
+    expect(verified.status).toBe(200);
+
+    // Now login succeeds
+    const allowedLogin = await request(app).post('/api/v1/auth/login').send({ email, password });
+    expect(allowedLogin.status).toBe(200);
+
+    // 3-step password-reset endpoints
+    const resetReq = await request(app)
+      .post('/api/v1/auth/password-reset/request-otp')
+      .send({ email });
+    expect(resetReq.status).toBe(200);
+    expect(capturedCode).toMatch(/^\d{6}$/);
+
+    const resetVer = await request(app)
+      .post('/api/v1/auth/password-reset/verify-otp')
+      .send({ email, otp: capturedCode });
+    expect(resetVer.status).toBe(200);
+    expect(resetVer.body.data.resetToken).toBeTruthy();
+
+    // Mismatched confirmPassword fails validation
+    const mismatchRes = await request(app)
+      .post('/api/v1/auth/password-reset/complete')
+      .send({
+        email,
+        resetToken: resetVer.body.data.resetToken,
+        password: 'BrandNewPassword123!',
+        confirmPassword: 'DifferentPassword123!',
+      });
+    expect(mismatchRes.status).toBe(400);
+
+    const completeReset = await request(app)
+      .post('/api/v1/auth/password-reset/complete')
+      .send({
+        email,
+        resetToken: resetVer.body.data.resetToken,
+        password: 'BrandNewPassword123!',
+        confirmPassword: 'BrandNewPassword123!',
+      });
+    expect(completeReset.status).toBe(200);
+
+    const loginWithNewPw = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'BrandNewPassword123!' });
+    expect(loginWithNewPw.status).toBe(200);
+
+    spy.mockRestore();
+  });
+
   it('Refresh token reuse detection: reusing rotated refresh token revokes ALL user sessions', async () => {
     const email = uniqueEmail('reuse');
     const password = 'Password123!';
-    await request(app).post('/api/v1/auth/register').send({ email, password });
+    await registerVerifiedViaOtp({ email, password });
 
     const login1 = await request(app)
       .post('/api/v1/auth/login')
@@ -208,7 +279,7 @@ describe('Phase 4 Authentication, Users & RBAC integration', () => {
   it('RBAC & optional TOTP: customer gets 403 on admin routes; super_admin logs in with email+password only (TOTP optional)', async () => {
     // Customer 403 check
     const custEmail = uniqueEmail('cust-rbac');
-    await request(app).post('/api/v1/auth/register').send({ email: custEmail, password: 'Password123!' });
+    await registerVerifiedViaOtp({ email: custEmail, password: 'Password123!' });
     const custLogin = await request(app)
       .post('/api/v1/auth/login')
       .send({ email: custEmail, password: 'Password123!' });

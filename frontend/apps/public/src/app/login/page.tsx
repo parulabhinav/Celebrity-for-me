@@ -85,12 +85,20 @@ function CustomerLoginForm() {
         </div>
 
         <div className="space-y-1">
-          <label
-            htmlFor="login-password"
-            className="font-label-md text-label-md text-on-surface font-semibold block"
-          >
-            Password
-          </label>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="login-password"
+              className="font-label-md text-label-md text-on-surface font-semibold block"
+            >
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs text-primary font-semibold underline decoration-gold-amber"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="login-password"
             type="password"

@@ -49,12 +49,22 @@ export interface RegisterInput {
   name?: string;
 }
 
+export interface CompleteRegistrationOtpInput {
+  email: string;
+  registrationToken: string;
+  password: string;
+  confirmPassword: string;
+  name?: string;
+  deviceName?: string;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (input: LoginInput) => Promise<AuthUser>;
   register: (input: RegisterInput) => Promise<AuthUser>;
+  completeEmailRegistration: (input: CompleteRegistrationOtpInput) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<AuthUser | null>;
 }
@@ -142,6 +152,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [login],
   );
 
+  const completeEmailRegistration = useCallback(
+    async (input: CompleteRegistrationOtpInput): Promise<AuthUser> => {
+      const res = await apiClient.post<LoginResponseData>(
+        '/api/v1/auth/register/complete',
+        input,
+        { skipAuth: true },
+      );
+
+      setStoredTokens(res.data.accessToken, res.data.refreshToken);
+      setUser(res.data.user);
+      return res.data.user;
+    },
+    [],
+  );
+
   const logout = useCallback(async () => {
     const { refreshToken } = getStoredTokens();
     try {
@@ -163,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         login,
         register,
+        completeEmailRegistration,
         logout,
         refreshUser,
       }}

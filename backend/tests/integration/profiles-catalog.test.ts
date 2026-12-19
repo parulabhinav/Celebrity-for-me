@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import app from '../../src/app.js';
 import { closePool, pool } from '../../src/config/database.js';
+import { registerVerifiedViaOtp } from '../helpers/testAuth.js';
 
 async function registerAndLogin(prefix: string): Promise<{
   email: string;
@@ -11,10 +12,7 @@ async function registerAndLogin(prefix: string): Promise<{
 }> {
   const email = `${prefix}-${randomUUID()}@example.com`;
   const password = 'Password123!';
-  const reg = await request(app)
-    .post('/api/v1/auth/register')
-    .send({ email, password, name: prefix });
-  expect(reg.status).toBe(201);
+  const reg = await registerVerifiedViaOtp({ email, password, name: prefix });
 
   const login = await request(app)
     .post('/api/v1/auth/login')
@@ -24,7 +22,7 @@ async function registerAndLogin(prefix: string): Promise<{
   return {
     email,
     accessToken: login.body.data.accessToken as string,
-    userId: reg.body.data.user.id as string,
+    userId: reg.user.id,
   };
 }
 

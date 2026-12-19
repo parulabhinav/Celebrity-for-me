@@ -43,6 +43,10 @@ services:
         value: mock
       - key: MOCK_WEBHOOK_SECRET
         value: mock_webhook_secret_dev_only # Must match Cloudflare apps/public MOCK_WEBHOOK_SECRET for demo checkout
+      - key: RESEND_API_KEY
+        sync: false # Resend API key (re_...) for transactional email OTP delivery
+      - key: RESEND_FROM_EMAIL
+        value: onboarding@resend.dev
 
   - type: worker
     name: celebrityforme-worker

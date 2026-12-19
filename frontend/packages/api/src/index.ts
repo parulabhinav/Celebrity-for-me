@@ -1,5 +1,6 @@
 export * from './apiClient';
 export * from './AuthContext';
+export * from './authOtp';
 export * from './ProtectedRoute';
 export * from './bookings';
 export * from './portal';

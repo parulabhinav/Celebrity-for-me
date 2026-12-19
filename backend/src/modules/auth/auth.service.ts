@@ -30,6 +30,7 @@ import { otpDelivery, type EmailOtpPurpose } from './otpDelivery.js';
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const ACCOUNT_LOCK_MINUTES = 15;
 const OTP_TTL_MINUTES = 10;
+const REGISTRATION_TOKEN_TTL_MINUTES = 15;
 
 export interface RequestMeta {
   ip?: string;
@@ -51,6 +52,14 @@ function validateUserActive(user: repo.UserAuthRow): void {
   }
   if (user.account_status !== 'active') {
     throw new AuthError('Account is not active', ErrorCodes.AUTH_UNAUTHORIZED);
+  }
+}
+
+function validateUserEmailVerified(user: repo.UserAuthRow): void {
+  if (!user.email_verified_at) {
+    throw new ForbiddenError(
+      'Email verification is required before signing in. Please verify your email first.',
+    );
   }
 }
 
@@ -91,6 +100,7 @@ export async function registerUser(
         email,
         passwordHash,
         name: input.name,
+        verified: false,
       });
 
       await repo.insertAuditLog(client, {
@@ -99,7 +109,7 @@ export async function registerUser(
         action: 'USER_REGISTERED',
         resourceType: 'user',
         resourceId: user.id,
-        afterState: { email: user.email },
+        afterState: { email: user.email, emailVerified: false },
         ipHash: hashIp(meta.ip),
         requestId: meta.requestId ?? null,
       });
@@ -108,6 +118,186 @@ export async function registerUser(
         user: {
           ...user,
           roles: ['customer'],
+        },
+      };
+    });
+  } catch (err: unknown) {
+    if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23505') {
+      throw new ConflictError('An account with this email already exists', ErrorCodes.IDEMPOTENCY_CONFLICT);
+    }
+    throw err;
+  }
+}
+
+export async function requestRegistrationOtp(
+  input: { email: string },
+  meta: RequestMeta,
+): Promise<{ sent: true; message: string }> {
+  const email = input.email.toLowerCase();
+  const existing = await repo.findUserByEmail(email);
+  if (existing) {
+    throw new ConflictError('An account with this email already exists', ErrorCodes.IDEMPOTENCY_CONFLICT);
+  }
+
+  const code = generateNumericOtp(6);
+  const codeHash = hmacSha256Hex(env.OTP_HMAC_SECRET, code);
+  const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
+
+  await withTransaction(async (client) => {
+    await repo.consumePriorActiveOtps(client, email, 'verify_email');
+    await repo.insertOtpChallenge(client, {
+      userId: null,
+      purpose: 'verify_email',
+      targetIdentity: email,
+      codeHash,
+      expiresAt,
+    });
+
+    await repo.insertAuditLog(client, {
+      actorUserId: null,
+      actorRole: null,
+      action: 'REGISTRATION_OTP_REQUESTED',
+      resourceType: 'otp_challenge',
+      resourceId: email,
+      afterState: { purpose: 'verify_email' },
+      ipHash: hashIp(meta.ip),
+      requestId: meta.requestId ?? null,
+    });
+  });
+
+  await otpDelivery.sendEmailOtp({ email, purpose: 'verify_email', code });
+
+  return {
+    sent: true,
+    message: 'A 6-digit verification code has been sent to your email.',
+  };
+}
+
+export async function verifyRegistrationOtp(input: {
+  email: string;
+  otp: string;
+}): Promise<{ verified: true; registrationToken: string }> {
+  const email = input.email.toLowerCase();
+  const candidateHash = hmacSha256Hex(env.OTP_HMAC_SECRET, input.otp);
+
+  const outcome = await withTransaction(async (client) => {
+    const challenge = await repo.findActiveOtpForUpdate(client, email, 'verify_email');
+    if (!challenge) {
+      throw new AuthError('Invalid or expired verification code', ErrorCodes.AUTH_UNAUTHORIZED);
+    }
+
+    if (!timingSafeEqualHex(challenge.code_hash, candidateHash)) {
+      const exhausted = challenge.attempts + 1 >= challenge.max_attempts;
+      await repo.incrementOtpAttempt(client, challenge.id, exhausted);
+      return { valid: false as const };
+    }
+
+    const registrationToken = generateOpaqueToken(32);
+    const registrationTokenHash = sha256Hex(registrationToken);
+    const tokenExpiry = new Date(Date.now() + REGISTRATION_TOKEN_TTL_MINUTES * 60 * 1000);
+    await repo.markRegistrationOtpVerified(client, challenge.id, registrationTokenHash, tokenExpiry);
+
+    return { valid: true as const, registrationToken };
+  });
+
+  if (!outcome.valid) {
+    throw new AuthError('Invalid or expired verification code', ErrorCodes.AUTH_UNAUTHORIZED);
+  }
+
+  return {
+    verified: true,
+    registrationToken: outcome.registrationToken,
+  };
+}
+
+export async function completeRegistration(
+  input: {
+    email: string;
+    registrationToken: string;
+    password: string;
+    confirmPassword: string;
+    name?: string;
+    deviceName?: string;
+  },
+  meta: RequestMeta,
+) {
+  const email = input.email.toLowerCase();
+  const tokenHash = sha256Hex(input.registrationToken);
+  const passwordHash = await hashPassword(input.password);
+  const refreshToken = generateOpaqueToken(32);
+  const refreshTokenHash = sha256Hex(refreshToken);
+  const tokenFamilyId = randomUUID();
+
+  try {
+    return await withTransaction(async (client) => {
+      const challenge = await repo.findVerifiedRegistrationChallengeForUpdate(
+        client,
+        email,
+        tokenHash,
+      );
+      if (!challenge) {
+        throw new AuthError(
+          'Invalid or expired registration verification token',
+          ErrorCodes.AUTH_UNAUTHORIZED,
+        );
+      }
+
+      const existing = await repo.findUserByEmail(email, client);
+      if (existing) {
+        throw new ConflictError(
+          'An account with this email already exists',
+          ErrorCodes.IDEMPOTENCY_CONFLICT,
+        );
+      }
+
+      await repo.markRegistrationTokenUsed(client, challenge.id);
+
+      const user = await repo.createCustomerUser(client, {
+        email,
+        passwordHash,
+        name: input.name,
+        verified: true,
+      });
+
+      await repo.recordSuccessfulLogin(user.id, client);
+      const session = await repo.createSession(client, {
+        userId: user.id,
+        refreshTokenHash,
+        tokenFamilyId,
+        deviceName: input.deviceName,
+        userAgent: meta.userAgent,
+        ipHash: hashIp(meta.ip),
+        expiresAt: refreshTokenExpiryDate(),
+      });
+
+      await repo.insertAuditLog(client, {
+        actorUserId: user.id,
+        actorRole: 'customer',
+        action: 'USER_REGISTERED',
+        resourceType: 'user',
+        resourceId: user.id,
+        afterState: { email: user.email, emailVerified: true },
+        ipHash: hashIp(meta.ip),
+        requestId: meta.requestId ?? null,
+      });
+
+      const roles = ['customer'];
+      const accessToken = signAccessToken({
+        userId: user.id,
+        sessionId: session.id,
+        roles,
+      });
+
+      return {
+        accessToken,
+        refreshToken,
+        tokenType: 'Bearer' as const,
+        expiresIn: env.JWT_ACCESS_TTL,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          roles,
         },
       };
     });
@@ -215,6 +405,7 @@ export async function loginWithPassword(
     throw new AuthError('Invalid email or password', ErrorCodes.AUTH_UNAUTHORIZED);
   }
 
+  validateUserEmailVerified(user);
   verifyOptionalTotpIfProvided(user, input.totpCode);
 
   const roles = await repo.getUserRoles(user.id);
@@ -607,4 +798,39 @@ export async function resetPassword(
   });
 
   return { reset: true };
+}
+
+export async function requestPasswordResetOtp(
+  input: { email: string },
+  meta: RequestMeta,
+): Promise<{ sent: true; message: string }> {
+  return requestEmailOtp({ email: input.email, purpose: 'password_reset' }, meta);
+}
+
+export async function verifyPasswordResetOtp(
+  input: { email: string; otp: string },
+  meta: RequestMeta,
+): Promise<{ verified: true; resetToken: string }> {
+  const result = await verifyEmailOtp(
+    { email: input.email, purpose: 'password_reset', code: input.otp },
+    meta,
+  );
+  if (!('resetToken' in result) || !result.resetToken) {
+    throw new AuthError('Invalid or expired OTP', ErrorCodes.AUTH_UNAUTHORIZED);
+  }
+  return { verified: true, resetToken: result.resetToken };
+}
+
+export async function completePasswordReset(
+  input: { email: string; resetToken: string; password: string; confirmPassword: string },
+  meta: RequestMeta,
+): Promise<{ reset: true }> {
+  return resetPassword(
+    {
+      email: input.email,
+      resetToken: input.resetToken,
+      newPassword: input.password,
+    },
+    meta,
+  );
 }

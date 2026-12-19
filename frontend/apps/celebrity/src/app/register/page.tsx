@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@cfm/api/AuthContext';
 import { GlassCard } from '@cfm/ui/GlassCard';
+import { EmailOtpRegistrationSteps } from '@cfm/ui/OtpAuthFlows';
 import {
   createTalentProfile,
   initTalentAccount,
@@ -15,14 +16,10 @@ import { MinimalPortalHeader } from '@cfm/ui/ShellPrimitives';
 
 export default function CelebrityRegisterPage() {
   const router = useRouter();
-  const { register, refreshUser } = useAuth();
+  const { refreshUser } = useAuth();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
 
   const [legalName, setLegalName] = useState('');
   const [agencyName, setAgencyName] = useState('');
@@ -33,22 +30,6 @@ export default function CelebrityRegisterPage() {
 
   const [panOrIdRef, setPanOrIdRef] = useState('');
   const [mandateNotes, setMandateNotes] = useState('');
-
-  const handleStep1 = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      await register({ name: name.trim() || undefined, email: email.trim(), password });
-      setDisplayName((prev) => prev || name.trim());
-      setLegalName((prev) => prev || name.trim());
-      setStep(2);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Account registration failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleStep2 = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,55 +140,22 @@ export default function CelebrityRegisterPage() {
         )}
 
         {step === 1 && (
-          <form onSubmit={handleStep1} className="space-y-space-md">
-            <div>
-              <label className="font-label-md text-label-md text-on-surface font-semibold block mb-1">
-                Celebrity / Representative Name
-              </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Vijay Deverakonda"
-                className="w-full px-4 py-3 rounded-[0.5rem] bg-surface-container-lowest/70 border border-white/85"
-              />
-            </div>
-            <div>
-              <label className="font-label-md text-label-md text-on-surface font-semibold block mb-1">
-                Work / Agency Email
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="talent@agency.in"
-                className="w-full px-4 py-3 rounded-[0.5rem] bg-surface-container-lowest/70 border border-white/85"
-              />
-            </div>
-            <div>
-              <label className="font-label-md text-label-md text-on-surface font-semibold block mb-1">
-                Password (min 8 chars)
-              </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-4 py-3 rounded-[0.5rem] bg-surface-container-lowest/70 border border-white/85"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3.5 rounded-full bg-primary text-on-primary font-label-lg font-bold"
-            >
-              {loading ? 'Creating Talent Login...' : 'Continue to Legal Entity →'}
-            </button>
-          </form>
+          <EmailOtpRegistrationSteps
+            nameLabel="Celebrity / Representative Name"
+            namePlaceholder="Vijay Deverakonda"
+            nameRequired
+            emailLabel="Work / Agency Email"
+            emailPlaceholder="talent@agency.in"
+            submitLabel="Create Talent Login & Continue →"
+            submittingLabel="Creating Verified Talent Login..."
+            onCompleted={({ name: completedName }) => {
+              if (completedName) {
+                setDisplayName((prev) => prev || completedName);
+                setLegalName((prev) => prev || completedName);
+              }
+              setStep(2);
+            }}
+          />
         )}
 
         {step === 2 && (

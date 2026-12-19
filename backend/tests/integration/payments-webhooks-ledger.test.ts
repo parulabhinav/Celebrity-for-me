@@ -7,6 +7,7 @@ import { env } from '../../src/config/env.js';
 import { runPeriodicSweep } from '../../src/modules/jobs/jobRunner.js';
 import { getBookingLedgerSummary } from '../../src/modules/ledger/ledger.service.js';
 import { evaluatePayoutEligibility } from '../../src/modules/payouts/payoutEligibility.service.js';
+import { registerVerifiedViaOtp } from '../helpers/testAuth.js';
 
 function signMockWebhook(body: string): string {
   return createHmac('sha256', env.MOCK_WEBHOOK_SECRET).update(body).digest('hex');
@@ -17,7 +18,7 @@ async function setupVerifiedTalentAndCustomer() {
   const password = 'Password123!';
 
   const cEmail = `p6-cust-${tag}@example.com`;
-  await request(app).post('/api/v1/auth/register').send({ email: cEmail, password, name: 'Cust' });
+  await registerVerifiedViaOtp({ email: cEmail, password, name: 'Cust' });
   const cLogin = await request(app).post('/api/v1/auth/login').send({ email: cEmail, password });
   const custToken = cLogin.body.data.accessToken as string;
   const custUserId = cLogin.body.data.user.id as string;
@@ -29,7 +30,7 @@ async function setupVerifiedTalentAndCustomer() {
   const customerProfileId = cProf.body.data.profile.id as string;
 
   const tEmail = `p6-tal-${tag}@example.com`;
-  await request(app).post('/api/v1/auth/register').send({ email: tEmail, password, name: 'Talent' });
+  await registerVerifiedViaOtp({ email: tEmail, password, name: 'Talent' });
   const tLogin = await request(app).post('/api/v1/auth/login').send({ email: tEmail, password });
   const talentToken = tLogin.body.data.accessToken as string;
 

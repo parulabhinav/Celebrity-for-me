@@ -94,25 +94,33 @@ export async function getUserRoles(
 
 export async function createCustomerUser(
   client: PoolClient,
-  input: { email: string; passwordHash: string; name?: string },
-): Promise<{ id: string; email: string; name: string | null; accountStatus: string }> {
+  input: { email: string; passwordHash: string; name?: string; verified?: boolean },
+): Promise<{
+  id: string;
+  email: string;
+  name: string | null;
+  accountStatus: string;
+  emailVerifiedAt: Date | null;
+}> {
+  const verified = input.verified === true;
   const userRes = await client.query<{
     id: string;
     primary_email: string;
     name: string | null;
     account_status: string;
+    email_verified_at: Date | null;
   }>(
-    `INSERT INTO users (primary_email, password_hash, name, account_status)
-     VALUES ($1, $2, $3, 'active')
-     RETURNING id, primary_email, name, account_status`,
-    [input.email, input.passwordHash, input.name ?? null],
+    `INSERT INTO users (primary_email, email_verified_at, password_hash, name, account_status)
+     VALUES ($1, CASE WHEN $4 THEN now() ELSE NULL END, $2, $3, 'active')
+     RETURNING id, primary_email, name, account_status, email_verified_at`,
+    [input.email, input.passwordHash, input.name ?? null, verified],
   );
   const user = userRes.rows[0]!;
 
   await client.query(
-    `INSERT INTO user_identities (user_id, provider, provider_subject)
-     VALUES ($1, 'email_password', $2)`,
-    [user.id, input.email],
+    `INSERT INTO user_identities (user_id, provider, provider_subject, verified_at)
+     VALUES ($1, 'email_password', $2, CASE WHEN $3 THEN now() ELSE NULL END)`,
+    [user.id, input.email, verified],
   );
 
   const roleRes = await client.query<{ id: string }>(
@@ -134,6 +142,7 @@ export async function createCustomerUser(
     email: user.primary_email,
     name: user.name,
     accountStatus: user.account_status,
+    emailVerifiedAt: user.email_verified_at,
   };
 }
 
@@ -397,6 +406,55 @@ export async function markOtpConsumed(
          reset_token_hash = COALESCE($2, reset_token_hash)
      WHERE id = $1`,
     [otpId, resetTokenHash],
+  );
+}
+
+export async function markRegistrationOtpVerified(
+  client: PoolClient,
+  otpId: string,
+  registrationTokenHash: string,
+  expiresAt: Date,
+): Promise<void> {
+  await client.query(
+    `UPDATE otp_challenges
+     SET consumed_at = now(),
+         reset_token_hash = $2,
+         expires_at = GREATEST(expires_at, $3)
+     WHERE id = $1`,
+    [otpId, registrationTokenHash, expiresAt],
+  );
+}
+
+export async function findVerifiedRegistrationChallengeForUpdate(
+  client: PoolClient,
+  email: string,
+  registrationTokenHash: string,
+): Promise<OtpChallengeRow | null> {
+  const res = await client.query<OtpChallengeRow>(
+    `SELECT id, user_id, purpose, target_identity, code_hash, attempts, max_attempts,
+            expires_at, consumed_at, reset_token_hash, reset_token_used_at
+     FROM otp_challenges
+     WHERE target_identity = $1
+       AND purpose = 'verify_email'
+       AND user_id IS NULL
+       AND reset_token_hash = $2
+       AND reset_token_used_at IS NULL
+       AND expires_at > now()
+     FOR UPDATE`,
+    [email, registrationTokenHash],
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function markRegistrationTokenUsed(
+  client: PoolClient,
+  challengeId: string,
+): Promise<void> {
+  await client.query(
+    `UPDATE otp_challenges
+     SET reset_token_used_at = now()
+     WHERE id = $1`,
+    [challengeId],
   );
 }
 

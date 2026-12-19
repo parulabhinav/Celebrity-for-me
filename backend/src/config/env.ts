@@ -49,6 +49,9 @@ const envSchema = z
     RAZORPAY_KEY_ID: z.string().optional().default(''),
     RAZORPAY_KEY_SECRET: z.string().optional().default(''),
     RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
+
+    RESEND_API_KEY: z.string().optional().default(''),
+    RESEND_FROM_EMAIL: z.string().trim().min(1).default('onboarding@resend.dev'),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'test' && (!data.TEST_DATABASE_URL || data.TEST_DATABASE_URL.trim() === '')) {

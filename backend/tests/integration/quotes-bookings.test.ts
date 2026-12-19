@@ -6,6 +6,7 @@ import { closePool, pool } from '../../src/config/database.js';
 import { env } from '../../src/config/env.js';
 import { transitionBookingState } from '../../src/modules/bookings/bookings.service.js';
 import { BookingState } from '../../src/modules/bookings/bookingStateMachine.js';
+import { registerVerifiedViaOtp } from '../helpers/testAuth.js';
 
 async function captureMockPaymentViaWebhook(orderId: string, amountMinor: number): Promise<void> {
   const payload = JSON.stringify({
@@ -28,7 +29,7 @@ async function setupCustomerAndVerifiedTalent() {
   const talentEmail = `b-talent-${tag}@example.com`;
   const password = 'Password123!';
 
-  await request(app).post('/api/v1/auth/register').send({ email: custEmail, password, name: 'Cust' });
+  await registerVerifiedViaOtp({ email: custEmail, password, name: 'Cust' });
   const custLogin = await request(app).post('/api/v1/auth/login').send({ email: custEmail, password });
   const custToken = custLogin.body.data.accessToken as string;
 
@@ -38,7 +39,7 @@ async function setupCustomerAndVerifiedTalent() {
     .send({ profileType: 'business', displayName: `Brand ${tag}`, isDefault: true });
   const customerProfileId = custProf.body.data.profile.id as string;
 
-  await request(app).post('/api/v1/auth/register').send({ email: talentEmail, password, name: 'Talent' });
+  await registerVerifiedViaOtp({ email: talentEmail, password, name: 'Talent' });
   const talentLogin = await request(app).post('/api/v1/auth/login').send({ email: talentEmail, password });
   const talentToken = talentLogin.body.data.accessToken as string;
 

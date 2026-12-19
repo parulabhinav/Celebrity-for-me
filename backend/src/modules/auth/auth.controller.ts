@@ -19,6 +19,45 @@ export async function register(req: Request, res: Response, next: NextFunction):
   }
 }
 
+export async function registerRequestOtp(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await authService.requestRegistrationOtp(req.body, extractMeta(req));
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function registerVerifyOtp(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await authService.verifyRegistrationOtp(req.body);
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function registerComplete(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await authService.completeRegistration(req.body, extractMeta(req));
+    res.status(201).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function login(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const result = await authService.loginWithPassword(req.body, extractMeta(req));
@@ -110,6 +149,45 @@ export async function resetPassword(
 ): Promise<void> {
   try {
     const result = await authService.resetPassword(req.body, extractMeta(req));
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function passwordResetRequestOtp(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await authService.requestPasswordResetOtp(req.body, extractMeta(req));
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function passwordResetVerifyOtp(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await authService.verifyPasswordResetOtp(req.body, extractMeta(req));
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function passwordResetComplete(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await authService.completePasswordReset(req.body, extractMeta(req));
     res.status(200).json(success(result, { requestId: req.context.requestId }));
   } catch (err) {
     next(err);

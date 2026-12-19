@@ -16,9 +16,15 @@ import {
   logoutSchema,
   otpRequestSchema,
   otpVerifySchema,
+  passwordResetCompleteSchema,
+  passwordResetRequestOtpSchema,
   passwordResetSchema,
+  passwordResetVerifyOtpSchema,
   refreshSchema,
+  registerCompleteSchema,
+  registerRequestOtpSchema,
   registerSchema,
+  registerVerifyOtpSchema,
 } from '../modules/auth/auth.validation.js';
 import {
   bookingReasonSchema,
@@ -162,12 +168,18 @@ export function getOpenApiSpec(): OpenApiDocument {
 
   // Register named component schemas so frontend codegen emits clean types
   registry.register('RegisterRequest', registerSchema);
+  registry.register('RegisterRequestOtpRequest', registerRequestOtpSchema);
+  registry.register('RegisterVerifyOtpRequest', registerVerifyOtpSchema);
+  registry.register('RegisterCompleteRequest', registerCompleteSchema);
   registry.register('LoginRequest', loginSchema);
   registry.register('RefreshTokenRequest', refreshSchema);
   registry.register('LogoutRequest', logoutSchema);
   registry.register('OtpRequest', otpRequestSchema);
   registry.register('OtpVerifyRequest', otpVerifySchema);
   registry.register('PasswordResetRequest', passwordResetSchema);
+  registry.register('PasswordResetRequestOtpRequest', passwordResetRequestOtpSchema);
+  registry.register('PasswordResetVerifyOtpRequest', passwordResetVerifyOtpSchema);
+  registry.register('PasswordResetCompleteRequest', passwordResetCompleteSchema);
   registry.register('UpdateMeRequest', updateMeSchema);
   registry.register('CreateCustomerProfileRequest', createCustomerProfileSchema);
   registry.register('UpdateCustomerProfileRequest', updateCustomerProfileSchema);
@@ -247,6 +259,33 @@ export function getOpenApiSpec(): OpenApiDocument {
 
   registry.registerPath({
     method: 'post',
+    path: '/api/v1/auth/register/request-otp',
+    tags: ['Auth'],
+    summary: 'Step 1 of registration: request a 6-digit email verification OTP',
+    request: { body: jsonBody(registerRequestOtpSchema) },
+    responses: { 200: okJson('Registration OTP issued'), 400: stdErrors[400], 409: { description: 'Email conflict', content: { 'application/json': { schema: errorEnvelopeSchema } } } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/register/verify-otp',
+    tags: ['Auth'],
+    summary: 'Step 2 of registration: verify email OTP and return registrationToken',
+    request: { body: jsonBody(registerVerifyOtpSchema) },
+    responses: { 200: okJson('Registration OTP verified'), 400: stdErrors[400], 401: stdErrors[401] },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/register/complete',
+    tags: ['Auth'],
+    summary: 'Step 3 of registration: set password and create verified account',
+    request: { body: jsonBody(registerCompleteSchema) },
+    responses: { 201: okJson('Verified account registered'), 400: stdErrors[400], 401: stdErrors[401], 409: { description: 'Email conflict', content: { 'application/json': { schema: errorEnvelopeSchema } } } },
+  });
+
+  registry.registerPath({
+    method: 'post',
     path: '/api/v1/auth/login',
     tags: ['Auth'],
     summary: 'Login with email, password, and optional admin TOTP code',
@@ -306,6 +345,33 @@ export function getOpenApiSpec(): OpenApiDocument {
     tags: ['Auth'],
     summary: 'Complete password reset using verified resetToken',
     request: { body: jsonBody(passwordResetSchema) },
+    responses: { 200: okJson('Password reset completed'), 400: stdErrors[400], 401: stdErrors[401] },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/password-reset/request-otp',
+    tags: ['Auth'],
+    summary: 'Step 1 of password reset: request a 6-digit email OTP',
+    request: { body: jsonBody(passwordResetRequestOtpSchema) },
+    responses: { 200: okJson('Password reset OTP issued'), 400: stdErrors[400] },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/password-reset/verify-otp',
+    tags: ['Auth'],
+    summary: 'Step 2 of password reset: verify OTP and return resetToken',
+    request: { body: jsonBody(passwordResetVerifyOtpSchema) },
+    responses: { 200: okJson('Password reset OTP verified'), 400: stdErrors[400], 401: stdErrors[401] },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/password-reset/complete',
+    tags: ['Auth'],
+    summary: 'Step 3 of password reset: update password using verified resetToken',
+    request: { body: jsonBody(passwordResetCompleteSchema) },
     responses: { 200: okJson('Password reset completed'), 400: stdErrors[400], 401: stdErrors[401] },
   });
 

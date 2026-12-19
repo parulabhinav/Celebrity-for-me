@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@cfm/api/AuthContext';
 import { ApiClientError } from '@cfm/api/apiClient';
@@ -83,12 +84,20 @@ function AdminLoginForm() {
         </div>
 
         <div className="space-y-1">
-          <label
-            htmlFor="admin-password"
-            className="font-label-md text-label-md text-on-surface font-semibold block"
-          >
-            Password
-          </label>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="admin-password"
+              className="font-label-md text-label-md text-on-surface font-semibold block"
+            >
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs text-primary font-semibold underline decoration-gold-amber"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="admin-password"
             type="password"

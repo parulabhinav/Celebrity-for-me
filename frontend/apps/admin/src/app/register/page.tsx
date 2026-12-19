@@ -16,7 +16,7 @@ export default function AdminRegisterBlockedPage() {
             Admin Registration Disabled
           </h1>
           <p className="font-body-md text-body-md text-on-surface-variant">
-            Admin accounts are created by existing admins / CLI. Contact your operations administrator for console clearance.
+            Admin accounts are created via CLI. Public registration is disabled; contact your operations administrator for CLI clearance.
           </p>
           <div className="pt-2 flex justify-center">
             <Link

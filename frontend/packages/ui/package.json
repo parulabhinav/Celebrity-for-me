@@ -12,6 +12,7 @@
     "./BookingStatusTimeline": "./src/BookingStatusTimeline.tsx",
     "./RoleTopbar": "./src/RoleTopbar.tsx",
     "./ShellPrimitives": "./src/ShellPrimitives.tsx",
-    "./AppProviders": "./src/AppProviders.tsx"
+    "./AppProviders": "./src/AppProviders.tsx",
+    "./OtpAuthFlows": "./src/OtpAuthFlows.tsx"
   }
 }

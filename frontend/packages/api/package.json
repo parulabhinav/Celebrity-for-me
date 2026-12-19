@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./apiClient": "./src/apiClient.ts",
     "./AuthContext": "./src/AuthContext.tsx",
+    "./authOtp": "./src/authOtp.ts",
     "./ProtectedRoute": "./src/ProtectedRoute.tsx",
     "./bookings": "./src/bookings.ts",
     "./portal": "./src/portal.ts",

@@ -117,8 +117,8 @@ export async function authorizeTalentManager(
         account_status: string;
         name: string | null;
       }>(
-        `INSERT INTO users (primary_email, password_hash, name, account_status)
-         VALUES ($1, $2, $3, 'active')
+        `INSERT INTO users (primary_email, email_verified_at, password_hash, name, account_status)
+         VALUES ($1, now(), $2, $3, 'active')
          RETURNING id, account_status, name`,
         [normalizedEmail, newUserPasswordHash, input.name?.trim() || null],
       );
@@ -126,8 +126,8 @@ export async function authorizeTalentManager(
       createdNewUser = true;
 
       await client.query(
-        `INSERT INTO user_identities (user_id, provider, provider_subject)
-         VALUES ($1, 'email_password', $2)`,
+        `INSERT INTO user_identities (user_id, provider, provider_subject, verified_at)
+         VALUES ($1, 'email_password', $2, now())`,
         [mgrUser.id, normalizedEmail],
       );
     } else if (input.name?.trim() && !mgrUser.name) {

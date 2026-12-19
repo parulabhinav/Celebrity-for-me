@@ -9,6 +9,7 @@ import { emailNotificationProvider } from '../../src/modules/notifications/logNo
 import { hashPassword } from '../../src/shared/security/crypto.js';
 import { generateTotpCode, generateTotpSecretBase32 } from '../../src/shared/security/totp.js';
 import { encryptAes256Gcm } from '../../src/shared/security/crypto.js';
+import { registerVerifiedViaOtp } from '../helpers/testAuth.js';
 
 async function createSuperAdminAndLogin() {
   const email = `p7-admin-${randomUUID().slice(0, 8)}@example.com`;
@@ -67,7 +68,7 @@ describe('Phase 7: Media, Disputes, Reviews, Admin Queues & Notifications', () =
 
     const tag = randomUUID().slice(0, 8);
     const tEmail = `p7-tal-${tag}@example.com`;
-    await request(app).post('/api/v1/auth/register').send({ email: tEmail, password: 'Password123!' });
+    await registerVerifiedViaOtp({ email: tEmail, password: 'Password123!' });
     const tLogin = await request(app)
       .post('/api/v1/auth/login')
       .send({ email: tEmail, password: 'Password123!' });
@@ -138,7 +139,7 @@ describe('Phase 7: Media, Disputes, Reviews, Admin Queues & Notifications', () =
 
     // Customer + Stranger
     const cEmail = `p7-cust-${tag}@example.com`;
-    await request(app).post('/api/v1/auth/register').send({ email: cEmail, password });
+    await registerVerifiedViaOtp({ email: cEmail, password });
     const cLogin = await request(app).post('/api/v1/auth/login').send({ email: cEmail, password });
     const custToken = cLogin.body.data.accessToken as string;
     const cProf = await request(app)
@@ -148,13 +149,13 @@ describe('Phase 7: Media, Disputes, Reviews, Admin Queues & Notifications', () =
     const customerProfileId = cProf.body.data.profile.id as string;
 
     const sEmail = `p7-stranger-${tag}@example.com`;
-    await request(app).post('/api/v1/auth/register').send({ email: sEmail, password });
+    await registerVerifiedViaOtp({ email: sEmail, password });
     const sLogin = await request(app).post('/api/v1/auth/login').send({ email: sEmail, password });
     const strangerToken = sLogin.body.data.accessToken as string;
 
     // Verified talent + offering
     const tEmail = `p7-tal2-${tag}@example.com`;
-    await request(app).post('/api/v1/auth/register').send({ email: tEmail, password });
+    await registerVerifiedViaOtp({ email: tEmail, password });
     const tLogin = await request(app).post('/api/v1/auth/login').send({ email: tEmail, password });
     const talentToken = tLogin.body.data.accessToken as string;
     const acct = await request(app)

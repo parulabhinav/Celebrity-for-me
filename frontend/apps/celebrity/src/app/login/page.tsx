@@ -86,12 +86,20 @@ function CelebrityLoginForm() {
         </div>
 
         <div className="space-y-1">
-          <label
-            htmlFor="celeb-password"
-            className="font-label-md text-label-md text-on-surface font-semibold block"
-          >
-            Password
-          </label>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="celeb-password"
+              className="font-label-md text-label-md text-on-surface font-semibold block"
+            >
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs text-primary font-semibold underline decoration-gold-amber"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="celeb-password"
             type="password"

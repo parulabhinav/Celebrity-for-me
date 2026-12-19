@@ -9,6 +9,7 @@ import { getBookingLedgerSummary } from '../../src/modules/ledger/ledger.service
 import { clearConfigCache } from '../../src/modules/platform-config/config_schema.js';
 import { hashPassword, encryptAes256Gcm } from '../../src/shared/security/crypto.js';
 import { generateTotpCode, generateTotpSecretBase32 } from '../../src/shared/security/totp.js';
+import { registerVerifiedViaOtp } from '../helpers/testAuth.js';
 
 function signMockWebhook(rawBody: string): string {
   return createHmac('sha256', env.MOCK_WEBHOOK_SECRET).update(rawBody).digest('hex');
@@ -39,7 +40,7 @@ async function setupVerifiedTalentAndCustomer() {
   const talEmail = `p9-tal-${tag}@example.com`;
   const mgrEmail = `p9-mgr-${tag}@example.com`;
 
-  await request(app).post('/api/v1/auth/register').send({ email: custEmail, password: 'Password123!' });
+  await registerVerifiedViaOtp({ email: custEmail, password: 'Password123!' });
   const cLogin = await request(app)
     .post('/api/v1/auth/login')
     .send({ email: custEmail, password: 'Password123!' });
@@ -52,7 +53,7 @@ async function setupVerifiedTalentAndCustomer() {
     .send({ profileType: 'individual', displayName: `P9 Customer ${tag}` });
   const customerProfileId = cpRes.body.data.profile.id as string;
 
-  await request(app).post('/api/v1/auth/register').send({ email: talEmail, password: 'Password123!' });
+  await registerVerifiedViaOtp({ email: talEmail, password: 'Password123!' });
   const tLogin = await request(app)
     .post('/api/v1/auth/login')
     .send({ email: talEmail, password: 'Password123!' });
@@ -89,7 +90,7 @@ async function setupVerifiedTalentAndCustomer() {
       pricingTiers: [{ tierType: 'shoutout_personal_base', amountMinor: 400000, currency: 'INR' }],
     });
 
-  await request(app).post('/api/v1/auth/register').send({ email: mgrEmail, password: 'Password123!' });
+  await registerVerifiedViaOtp({ email: mgrEmail, password: 'Password123!' });
   const mLogin = await request(app)
     .post('/api/v1/auth/login')
     .send({ email: mgrEmail, password: 'Password123!' });
