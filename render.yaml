@@ -1,0 +1,74 @@
+# Render Blueprint for CelebrityForMe Backend API & Background Worker
+# Connect this repo on Render and supply your Supabase connection string & secrets.
+
+services:
+  - type: web
+    name: celebrityforme-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: NODE_ENV
+        value: staging
+      - key: APP_NAME
+        value: celebrityforme-api
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_SSL_REJECT_UNAUTHORIZED
+        value: "false"
+      - key: DATABASE_POOL_MAX
+        value: "15"
+      - key: DATABASE_URL
+        sync: false # Supabase Supavisor Transaction Pooler URL (port 6543, ?pgbouncer=true)
+      - key: ALLOWED_ORIGINS
+        sync: false # Comma-separated Cloudflare URLs (e.g. https://celebrityforme.com,https://celebrity.celebrityforme.com,https://manager.celebrityforme.com,https://admin.celebrityforme.com)
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: REFRESH_TOKEN_TTL_DAYS
+        value: "30"
+      - key: OTP_HMAC_SECRET
+        generateValue: true
+      - key: ADMIN_BOOTSTRAP_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY_32_BYTES
+        sync: false # 64 hex chars (32 bytes)
+      - key: PAYMENT_PROVIDER_MODE
+        value: mock
+      - key: MOCK_WEBHOOK_SECRET
+        value: mock_webhook_secret_dev_only # Must match Cloudflare apps/public MOCK_WEBHOOK_SECRET for demo checkout
+
+  - type: worker
+    name: celebrityforme-worker
+    runtime: node
+    plan: starter
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node dist/worker.js
+    envVars:
+      - key: NODE_ENV
+        value: staging
+      - key: APP_NAME
+        value: celebrityforme-worker
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_SSL_REJECT_UNAUTHORIZED
+        value: "false"
+      - key: DATABASE_POOL_MAX
+        value: "5"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: OTP_HMAC_SECRET
+        sync: false
+      - key: PAYMENT_PROVIDER_MODE
+        value: mock

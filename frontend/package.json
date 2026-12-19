@@ -1,0 +1,53 @@
+{
+  "name": "celebrityforme-frontend",
+  "version": "0.2.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n public,celebrity,manager,admin -c green,yellow,cyan,magenta \"npm run dev:public\" \"npm run dev:celebrity\" \"npm run dev:manager\" \"npm run dev:admin\"",
+    "dev:public": "npm --workspace=@cfm/public run dev",
+    "dev:celebrity": "npm --workspace=@cfm/celebrity run dev",
+    "dev:manager": "npm --workspace=@cfm/manager run dev",
+    "dev:admin": "npm --workspace=@cfm/admin run dev",
+    "build:public": "npm --workspace=@cfm/public run build",
+    "build:celebrity": "npm --workspace=@cfm/celebrity run build",
+    "build:manager": "npm --workspace=@cfm/manager run build",
+    "build:admin": "npm --workspace=@cfm/admin run build",
+    "build": "npm run build:public && npm run build:celebrity && npm run build:manager && npm run build:admin",
+    "build:cf:public": "npm --workspace=@cfm/public run build:vinext",
+    "build:cf:celebrity": "npm --workspace=@cfm/celebrity run build:vinext",
+    "build:cf:manager": "npm --workspace=@cfm/manager run build:vinext",
+    "build:cf:admin": "npm --workspace=@cfm/admin run build:vinext",
+    "build:cf": "npm run build:cf:public && npm run build:cf:celebrity && npm run build:cf:manager && npm run build:cf:admin",
+    "deploy:cf:public": "npm --workspace=@cfm/public run deploy:vinext",
+    "deploy:cf:celebrity": "npm --workspace=@cfm/celebrity run deploy:vinext",
+    "deploy:cf:manager": "npm --workspace=@cfm/manager run deploy:vinext",
+    "deploy:cf:admin": "npm --workspace=@cfm/admin run deploy:vinext",
+    "typecheck": "npm --workspace=@cfm/public run typecheck && npm --workspace=@cfm/celebrity run typecheck && npm --workspace=@cfm/manager run typecheck && npm --workspace=@cfm/admin run typecheck",
+    "lint": "npm --workspace=@cfm/public run lint && npm --workspace=@cfm/celebrity run lint && npm --workspace=@cfm/manager run lint && npm --workspace=@cfm/admin run lint",
+    "generate:api-types": "npx openapi-typescript ./openapi.json -o ./packages/api/src/types/api.d.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "lucide-react": "^0.468.0",
+    "next": "15.5.31",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.2",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "15.5.31",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "typescript": "^5.7.2",
+    "wrangler": "^4.176.0"
+  }
+}

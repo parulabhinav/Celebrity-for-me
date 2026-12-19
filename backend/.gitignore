@@ -1,0 +1,21 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Environment & Secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.*.local
+
+# Logs & Runtime artifacts
+logs/
+*.log
+npm-debug.log*
+
+# Private local dev uploads (never commit user/talent files)
+storage/
+tmp/
+
+# OS files
+.DS_Store
+Thumbs.db

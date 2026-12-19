@@ -1,0 +1,50 @@
+{
+  "name": "celebrityforme-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CelebrityForMe modular monolith backend",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "worker": "tsx src/worker.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "migrate:up": "node-pg-migrate up -m ../database/migrations --envPath .env -d MIGRATION_DATABASE_URL",
+    "migrate:down": "node-pg-migrate down -m ../database/migrations --envPath .env -d MIGRATION_DATABASE_URL",
+    "migrate:redo": "node-pg-migrate redo -m ../database/migrations --envPath .env -d MIGRATION_DATABASE_URL",
+    "db:verify-constraints": "node tests/db/verify-constraints.mjs",
+    "cli:bootstrap-admin": "tsx src/cli/bootstrap-admin.ts",
+    "cli:setup-totp": "tsx src/cli/setup-totp.ts",
+    "seed:dev-talent": "tsx ../database/seeds/dev-verify-talent.ts",
+    "seed:demo": "tsx scripts/seed-demo-data.ts"
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^7.3.4",
+    "argon2": "^0.41.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "node-pg-migrate": "^7.9.0",
+    "pg": "^8.13.1",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^22.13.10",
+    "@types/pg": "^8.11.11",
+    "@types/supertest": "^6.0.2",
+    "supertest": "^7.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}

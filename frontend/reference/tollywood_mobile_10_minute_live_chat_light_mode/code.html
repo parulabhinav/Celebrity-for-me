@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_stack" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { colors: { "primary-container": "#0f5244", "tertiary-fixed-dim": "#ffb4a3", "on-background": "#1a1b1f", "surface-container-lowest": "#ffffff", "on-surface-variant": "#404945", "on-secondary-fixed-variant": "#5f4100", "surface-container-highest": "#e3e2e7", "error-container": "#ffdad6", "surface-bright": "#faf8fe", "on-tertiary-fixed": "#380d05", "inverse-surface": "#2f3034", "surface-container-high": "#e9e7ed", "on-secondary-container": "#755100", "outline": "#707975", "surface": "#faf8fe", "secondary-fixed-dim": "#f5bd56", "on-tertiary-container": "#f2a492", "on-secondary": "#ffffff", "on-error": "#ffffff", "on-primary-container": "#87c4b2", "secondary": "#7d5800", "tertiary-container": "#70392c", "background": "#faf8fe", "inverse-primary": "#95d3c0", "tertiary-fixed": "#ffdad2", "surface-dim": "#dad9df", "secondary-fixed": "#ffdea9", "on-surface": "#1a1b1f", "on-error-container": "#93000a", "secondary-container": "#fec65d", "surface-container": "#efedf3", "on-tertiary": "#ffffff", "error": "#ba1a1a", "surface-container-low": "#f4f3f8", "on-primary-fixed-variant": "#0c5042", "outline-variant": "#bfc9c4", "tertiary": "#552317", "primary-fixed-dim": "#95d3c0", "on-tertiary-fixed-variant": "#6e372a", "surface-tint": "#2c6859", "primary-fixed": "#b1efdc", "on-primary-fixed": "#002019", "inverse-on-surface": "#f1f0f5", "on-primary": "#ffffff", "surface-variant": "#e3e2e7", "primary": "#003a2e", "on-secondary-fixed": "#271900" }, borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, spacing: { "space-2xl": "4rem", "space-md": "1rem", "margin": "1.25rem", "space-lg": "1.5rem", "gutter-desktop": "2rem", "space-xl": "2.5rem", "margin-tablet": "2.5rem", "space-xs": "0.25rem", "margin-desktop": "4rem", "gutter": "1.5rem", "space-sm": "0.5rem" }, fontFamily: { "display-hero": ["Outfit"], "body-sm": ["Plus Jakarta Sans"], "display-hero-mobile": ["Outfit"], "body-lg": ["Plus Jakarta Sans"], "headline-sm": ["Outfit"], "headline-lg-mobile": ["Outfit"], "headline-lg": ["Outfit"], "label-caps": ["Outfit"], "label-md": ["Plus Jakarta Sans"], "body-md": ["Plus Jakarta Sans"], "headline-md": ["Outfit"], "label-lg": ["Plus Jakarta Sans"] }, fontSize: { "display-hero": ["3.5rem", { lineHeight: "1.1", letterSpacing: "-0.025em", fontWeight: "600" }], "body-sm": ["0.8125rem", { lineHeight: "1.5", letterSpacing: "0.005em", fontWeight: "400" }], "display-hero-mobile": ["2.25rem", { lineHeight: "1.15", letterSpacing: "-0.02em", fontWeight: "600" }], "body-lg": ["1.125rem", { lineHeight: "1.6", letterSpacing: "-0.005em", fontWeight: "400" }], "headline-sm": ["1.25rem", { lineHeight: "1.35", letterSpacing: "-0.01em", fontWeight: "600" }], "headline-lg-mobile": ["1.75rem", { lineHeight: "1.25", letterSpacing: "-0.015em", fontWeight: "500" }], "headline-lg": ["2.5rem", { lineHeight: "1.2", letterSpacing: "-0.02em", fontWeight: "500" }], "label-caps": ["0.6875rem", { lineHeight: "1.1", letterSpacing: "0.08em", fontWeight: "700" }], "label-md": ["0.8125rem", { lineHeight: "1.2", letterSpacing: "0.02em", fontWeight: "600" }], "body-md": ["0.9375rem", { lineHeight: "1.55", letterSpacing: "0em", fontWeight: "400" }], "headline-md": ["1.75rem", { lineHeight: "1.3", letterSpacing: "-0.015em", fontWeight: "500" }], "label-lg": ["0.9375rem", { lineHeight: "1.2", letterSpacing: "0.01em", fontWeight: "600" }] } } } };</script><style>@layer base{html,body{width:100vw;margin:0;padding:0;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style></head><body class="bg-surface font-body-md text-body-md text-on-surface flex flex-col min-h-screen"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="h-16 px-margin flex items-center justify-between"><div class="flex items-center gap-space-xs"><button aria-label="Go back" class="min-w-[44px] min-h-[44px] flex items-center justify-center text-on-surface hover:text-primary transition-colors" onclick="history.back()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button><h1 class="font-headline-sm text-headline-sm text-on-surface truncate tracking-tight">Live Consultation Session</h1></div><div class="flex items-center gap-space-xs"><button aria-label="Share profile or options" class="min-w-[44px] min-h-[44px] flex items-center justify-center text-on-surface-variant hover:text-secondary transition-colors"><span class="material-symbols-outlined">share</span></button><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida/AEtjO1X7PnoHo1gyFjNHiZl79-DzkFqpuuki4L2BLVGSTIQ7EeYvJVgqcUcOdb9UtdLR6_K4IYIaxQ-QQq4Uk_d40tIctAolxa3EDMvVXzgfU7hpAn6P5YPm_T3nOdwQYoklrVcUIAO1X2sg2THTh-iOBfRyx5WpJchVOVtTMNfdcw4GFCD9piKo1T52HLLx83cMhMiO8B4exJJMxVn9e6JI3dm-wvJYvdSlNr38RI7zbLta18Qj9sz2ViIi8dBgSW-0bX3p2sew6M5eYg"/></div></div></header><main class="flex-1 flex flex-col relative w-full pt-16 pb-safe bg-surface"><div class="flex flex-col w-full pb-6 relative overflow-hidden bg-gradient-to-b from-surface via-surface-container-low to-surface">
+<!-- Subtle ambient decorative glow rings -->
+<div class="absolute -top-24 -right-16 w-80 h-80 rounded-full bg-secondary-container/20 blur-3xl pointer-events-none"></div>
+<div class="absolute top-1/3 -left-20 w-72 h-72 rounded-full bg-primary-fixed/25 blur-3xl pointer-events-none"></div>
+<!-- HUD SECTION: Live Session Controls & Timer -->
+<section class="px-margin pt-3 pb-4">
+<div class="p-4 rounded-xl bg-surface-container-lowest/80 backdrop-blur-md shadow-md flex flex-col gap-3 relative overflow-hidden">
+<!-- Top Status Row -->
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="relative flex h-2.5 w-2.5">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-error opacity-75"></span>
+<span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-error"></span>
+</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant tracking-wider">
+            LIVE ENCRYPTED LINK • AUTO-FREEZE PROTECTION
+          </span>
+</div>
+<span class="font-label-caps text-label-caps text-secondary font-semibold bg-secondary-container/30 px-2 py-0.5 rounded-full">
+          6:30 PM – 6:40 PM IST
+        </span>
+</div>
+<!-- Hero Timer & Progress Strip -->
+<div class="flex flex-col gap-1.5 pt-1">
+<div class="flex items-baseline justify-between">
+<div class="flex items-baseline gap-2">
+<span class="font-display-hero-mobile text-display-hero-mobile text-primary tracking-tight font-semibold" id="countdownTimer">
+              08:34
+            </span>
+<span class="font-label-caps text-label-caps text-secondary font-bold tracking-widest uppercase">
+              REMAINING
+            </span>
+</div>
+<div class="flex items-center gap-1 text-on-surface-variant font-label-md text-label-md">
+<span class="material-symbols-outlined text-[16px] text-primary">verified_user</span>
+<span>256-Bit Vault</span>
+</div>
+</div>
+<!-- Custom Styled Progress Meter (8:34 out of 10:00 = ~85% left) -->
+<div class="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full bg-gradient-to-r from-primary via-secondary to-secondary-container transition-all duration-1000 rounded-full" id="liveTimerBar" style="width: 85.6%;"></div>
+</div>
+</div>
+<!-- Participants Bi-Directional Ribbon -->
+<div class="mt-1 p-2 rounded-lg bg-surface-container-low/70 flex items-center justify-between text-on-surface text-body-sm font-body-sm">
+<div class="flex items-center gap-2 min-w-0">
+<div class="relative">
+<img class="w-7 h-7 rounded-full object-cover" data-alt="Cinematic portrait of charismatic Indian Tollywood superstar Mahesh Babu smiling warmly in royal silk attire with ambient studio warm lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDLsG4XQobw-WViNzSecdLnwe5RGlb-apWtsGNJ5WX9ZlZCDMMtE6XeXSdU3_M1xgsdTAS30fjsDNWyyjYcBljMrJBw7f7BbMWUssijAkljj-MINBqYNNgFSRVLAWM37hlNpQgCf_06c_4e91NyfU89wZNB1WTX4SyLzOADfCt99rxCKGoXU3Jx1Iw8f4O_5qUr4U9njPg-KF3Ds2-Eo6uCwrkQo9mxy0nT6Rll8ARPU4BYI58BS6AxDg"/>
+<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-secondary-container rounded-full flex items-center justify-center">
+<span class="material-symbols-outlined text-[8px] text-on-secondary-container" style="font-variation-settings: 'FILL' 1;">star</span>
+</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface font-semibold truncate">Mahesh Babu</span>
+<span class="font-label-caps text-label-caps text-on-secondary-fixed-variant bg-secondary-fixed px-1.5 py-0.5 rounded-full">STAR</span>
+</div>
+<span class="material-symbols-outlined text-secondary text-sm mx-1">sync_alt</span>
+<div class="flex items-center gap-2 min-w-0 justify-end">
+<div class="flex flex-col items-end min-w-0">
+<span class="font-label-md text-label-md text-on-surface font-semibold truncate max-w-[120px]">Srinivas &amp; Arvind</span>
+</div>
+<span class="font-label-caps text-label-caps text-on-primary-container bg-primary-container px-1.5 py-0.5 rounded-full text-white">PATRON VIP</span>
+</div>
+</div>
+</div>
+</section>
+<!-- GOOGLE MEET VIDEO RELAY CARD -->
+<section class="px-margin mb-4">
+<div class="rounded-xl bg-gradient-to-br from-surface-container-lowest/90 to-surface-container-low/80 backdrop-blur-md p-4 shadow-sm relative overflow-hidden">
+<div class="flex items-start justify-between gap-3 mb-2">
+<div class="flex items-center gap-2.5">
+<div class="w-9 h-9 rounded-lg bg-secondary-fixed/40 flex items-center justify-center text-secondary">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">videocam</span>
+</div>
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface leading-tight">Private Google Meet Relay</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Live face-to-face video configured for Srinivas &amp; Mahesh Babu</p>
+</div>
+</div>
+</div>
+<!-- Action Box & URL Copy Pill -->
+<div class="flex flex-col gap-2.5 mt-3 pt-2">
+<div class="flex items-center justify-between px-3 py-2 rounded-lg bg-surface-container-high/60 text-body-sm font-body-sm">
+<div class="flex items-center gap-2 truncate">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant">link</span>
+<span class="font-label-md text-label-md text-on-surface tracking-tight truncate" id="meetUrlText">meet.google.com/mb-star-2025</span>
+</div>
+<button class="flex items-center gap-1 font-label-md text-label-md text-secondary hover:text-primary transition-colors py-1 px-2 rounded-md" id="copyBtn" onclick="copyMeetLink()">
+<span class="material-symbols-outlined text-[16px]" id="copyIcon">content_copy</span>
+<span id="copyFeedback">Copy</span>
+</button>
+</div>
+<a class="w-full flex items-center justify-center gap-2 py-3 px-5 rounded-full bg-primary hover:bg-primary-container text-on-primary font-label-lg text-label-lg shadow-md transition-all active:scale-[0.98]" href="https://meet.google.com/mb-star-2025" rel="noopener noreferrer" target="_blank">
+<span>Join Google Meet</span>
+<span class="material-symbols-outlined text-[18px]">open_in_new</span>
+</a>
+</div>
+</div>
+</section>
+<!-- DELIVERABLES VAULT ACCORDION -->
+<section class="px-margin mb-4">
+<details class="group rounded-xl bg-surface-container-lowest/80 backdrop-blur-md shadow-sm overflow-hidden" open="">
+<summary class="flex items-center justify-between p-3.5 cursor-pointer list-none select-none">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-secondary">inventory_2</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">Deliverables Vault</span>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full">3 Items</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant transition-transform duration-200 group-open:rotate-180">expand_more</span>
+</summary>
+<div class="px-3.5 pb-3.5 pt-1 grid grid-cols-1 gap-2">
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/60">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-primary">fiber_manual_record</span>
+<div>
+<p class="font-label-md text-label-md text-on-surface">10-Min Dialogue</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Archival raw recording buffer</p>
+</div>
+</div>
+<span class="font-label-caps text-label-caps text-error font-semibold flex items-center gap-1 bg-error-container/40 px-2 py-0.5 rounded-full">
+<span class="w-1.5 h-1.5 rounded-full bg-error animate-pulse"></span> REC
+          </span>
+</div>
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/60">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-secondary">workspace_premium</span>
+<div>
+<p class="font-label-md text-label-md text-on-surface">Authenticity Certificate</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Tamper-evident blockchain seal</p>
+</div>
+</div>
+<span class="font-label-caps text-label-caps text-primary font-semibold bg-primary-fixed/60 px-2 py-0.5 rounded-full">
+            READY
+          </span>
+</div>
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/60">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-secondary">record_voice_over</span>
+<div>
+<p class="font-label-md text-label-md text-on-surface">Voice Note &amp; Telugu Transcript</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Phonetic alignment &amp; timestamping</p>
+</div>
+</div>
+<span class="font-label-caps text-label-caps text-on-secondary-container font-semibold bg-secondary-container/40 px-2 py-0.5 rounded-full">
+            87% SYNCED
+          </span>
+</div>
+</div>
+</details>
+</section>
+<!-- LIVE FROSTED CHAT FEED -->
+<section class="px-margin flex-1 flex flex-col gap-3.5 mb-24">
+<!-- Session Start Timestamp System Pill -->
+<div class="flex justify-center my-1">
+<div class="px-3.5 py-1 rounded-full bg-surface-container-high/80 text-on-surface-variant font-label-caps text-label-caps text-center flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[14px] text-primary">timer</span>
+<span>6:30 PM IST: Session commenced • 10-Minute timer running</span>
+</div>
+</div>
+<!-- Patron Message Card -->
+<div class="flex flex-col items-end gap-1 pl-6">
+<div class="flex items-center gap-1.5 mr-1 font-label-caps text-label-caps text-on-surface-variant">
+<span>Arvind &amp; Srinivas</span>
+<span>•</span>
+<span>6:31 PM</span>
+</div>
+<div class="p-3.5 rounded-2xl rounded-tr-sm bg-surface-container-lowest shadow-sm text-on-surface font-body-md text-body-md max-w-[94%]">
+<p class="leading-relaxed">Namaskaram Mahesh garu! My father Srinivas is your biggest fan since <em class="font-semibold not-italic text-primary">Murari</em> and <em class="font-semibold not-italic text-primary">Okkadu</em>. Today is his 60th birthday (Shashtipoorthi). Could you please share a personal Telugu blessing for him?</p>
+</div>
+<div class="flex items-center gap-1 mr-1 text-primary text-[14px]">
+<span class="material-symbols-outlined text-[14px]">done_all</span>
+<span class="font-label-caps text-label-caps">Read by Mahesh Babu</span>
+</div>
+</div>
+<!-- Mahesh Babu Reply Card (Champagne Gold Frosted Bubble) -->
+<div class="flex flex-col items-start gap-1 pr-6">
+<div class="flex items-center gap-1.5 ml-1">
+<span class="font-label-md text-label-md font-semibold text-secondary">Mahesh Babu</span>
+<span class="material-symbols-outlined text-[14px] text-secondary" style="font-variation-settings: 'FILL' 1;">verified</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">• 6:32 PM</span>
+</div>
+<div class="p-4 rounded-2xl rounded-tl-sm bg-gradient-to-br from-secondary-fixed/50 via-surface-container-lowest to-secondary-container/20 backdrop-blur-md shadow-md text-on-surface font-body-md text-body-md max-w-[96%] flex flex-col gap-3">
+<p class="leading-relaxed">
+          Srinivas garu, 60va janmadina subhakankshalu sir! 🎉 It is genuinely an honour to celebrate this special day with you and Arvind. Mee health, happiness, and peace kosam manasphoorthiga pray chesthunnanu.
+        </p>
+<!-- Voice Note Blessing Component -->
+<div class="p-3 rounded-xl bg-surface-container-lowest/90 shadow-sm flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-secondary text-[18px]">mic</span>
+<span class="font-label-md text-label-md text-on-surface font-semibold">Voice Note Blessing</span>
+<span class="font-label-caps text-label-caps text-on-secondary-fixed-variant bg-secondary-fixed px-1.5 py-0.2 rounded">Telugu</span>
+</div>
+<span class="font-label-caps text-label-caps text-on-surface-variant font-mono">0:18s</span>
+</div>
+<!-- Audio Waveform Player -->
+<div class="flex items-center gap-3 pt-0.5">
+<button class="w-9 h-9 rounded-full bg-primary hover:bg-primary-container text-on-primary flex items-center justify-center shrink-0 shadow-sm transition-transform active:scale-95" id="audioPlayBtn" onclick="toggleAudioWave()">
+<span class="material-symbols-outlined text-[20px]" id="audioPlayIcon" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+<!-- Graphic Waveform Simulation -->
+<div class="flex-1 flex items-center justify-between gap-0.5 h-6">
+<span class="w-1 bg-secondary rounded-full h-2"></span>
+<span class="w-1 bg-secondary rounded-full h-4"></span>
+<span class="w-1 bg-secondary rounded-full h-5"></span>
+<span class="w-1 bg-secondary rounded-full h-3"></span>
+<span class="w-1 bg-secondary rounded-full h-6"></span>
+<span class="w-1 bg-secondary rounded-full h-4"></span>
+<span class="w-1 bg-secondary rounded-full h-2"></span>
+<span class="w-1 bg-secondary rounded-full h-5"></span>
+<span class="w-1 bg-secondary rounded-full h-6"></span>
+<span class="w-1 bg-secondary rounded-full h-3"></span>
+<span class="w-1 bg-secondary rounded-full h-4"></span>
+<span class="w-1 bg-secondary rounded-full h-5"></span>
+<span class="w-1 bg-surface-container-highest rounded-full h-2"></span>
+<span class="w-1 bg-surface-container-highest rounded-full h-4"></span>
+<span class="w-1 bg-surface-container-highest rounded-full h-3"></span>
+<span class="w-1 bg-surface-container-highest rounded-full h-1"></span>
+</div>
+</div>
+<!-- Biometric Seal Note -->
+<div class="flex items-center justify-between pt-1 text-[11px] text-on-surface-variant">
+<span class="flex items-center gap-1 font-label-caps text-label-caps text-secondary font-medium">
+<span class="material-symbols-outlined text-[13px]">fingerprint</span>
+              Biometrically Verified Voice
+            </span>
+<span class="font-mono text-on-surface-variant">Key #MB-9941</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- STICKY BOTTOM INPUT DOCK -->
+<footer class="fixed bottom-0 left-0 right-0 z-40 bg-surface/90 backdrop-blur-xl px-margin pb-safe pt-2.5 shadow-[0_-4px_24px_rgba(0,0,0,0.06)]">
+<div class="max-w-md mx-auto flex flex-col gap-2">
+<!-- Chat Status Notification -->
+<div class="flex items-center justify-between px-1">
+<span class="font-label-caps text-label-caps text-primary flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+          Direct Messaging Active
+        </span>
+<span class="font-label-caps text-label-caps text-error font-medium">
+          Chat auto-freezes at 00:00:00
+        </span>
+</div>
+<!-- Action Capsule -->
+<form class="flex items-center gap-2 bg-surface-container-lowest rounded-full p-1.5 shadow-sm" onsubmit="handleSend(event)">
+<button aria-label="Attach File or Photo" class="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" type="button">
+<span class="material-symbols-outlined text-[20px]">attach_file</span>
+</button>
+<input class="flex-1 min-w-0 bg-transparent text-on-surface placeholder:text-on-surface-variant font-body-md text-body-md px-1 py-1 focus:outline-none" id="chatInput" placeholder="Type your message to Mahesh Babu..." type="text"/>
+<button aria-label="Record voice reply" class="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary transition-colors" type="button">
+<span class="material-symbols-outlined text-[20px]">mic</span>
+</button>
+<button aria-label="Send Message" class="w-10 h-10 rounded-full bg-primary hover:bg-primary-container text-on-primary flex items-center justify-center transition-transform active:scale-95 shadow-md shrink-0" type="submit">
+<span class="material-symbols-outlined text-[20px]">send</span>
+</button>
+</form>
+</div>
+</footer>
+</div>
+<script>
+  // Dynamic countdown micro-interaction
+  let totalSeconds = 8 * 60 + 34; // 08:34
+  const timerElem = document.getElementById('countdownTimer');
+  const timerBar = document.getElementById('liveTimerBar');
+
+  const timerInterval = setInterval(() => {
+    if (totalSeconds <= 0) {
+      clearInterval(timerInterval);
+      if (timerElem) timerElem.innerText = "00:00";
+      if (timerBar) timerBar.style.width = "0%";
+      return;
+    }
+    totalSeconds--;
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    if (timerElem) timerElem.innerText = formatted;
+    if (timerBar) {
+      const pct = (totalSeconds / 600) * 100;
+      timerBar.style.width = `${pct}%`;
+    }
+  }, 1000);
+
+  // Copy Google Meet link interaction
+  function copyMeetLink() {
+    const textToCopy = "meet.google.com/mb-star-2025";
+    navigator.clipboard?.writeText(textToCopy).then(() => {
+      const feedback = document.getElementById('copyFeedback');
+      const icon = document.getElementById('copyIcon');
+      if (feedback && icon) {
+        feedback.innerText = "Copied!";
+        icon.innerText = "check";
+        setTimeout(() => {
+          feedback.innerText = "Copy";
+          icon.innerText = "content_copy";
+        }, 2200);
+      }
+    }).catch(() => {
+      const feedback = document.getElementById('copyFeedback');
+      if (feedback) feedback.innerText = "Copied!";
+    });
+  }
+
+  // Audio Play toggle micro-interaction
+  let isPlaying = false;
+  function toggleAudioWave() {
+    isPlaying = !isPlaying;
+    const icon = document.getElementById('audioPlayIcon');
+    if (icon) {
+      icon.innerText = isPlaying ? "pause" : "play_arrow";
+    }
+  }
+
+  // Handle message submission
+  function handleSend(e) {
+    e.preventDefault();
+    const input = document.getElementById('chatInput');
+    if (input && input.value.trim() !== '') {
+      input.value = '';
+    }
+  }
+</script></main></body></html>
