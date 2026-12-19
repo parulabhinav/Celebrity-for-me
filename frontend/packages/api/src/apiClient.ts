@@ -201,16 +201,25 @@ export async function apiRequest<T>(
     }
   }
 
-  const response = await fetch(url, {
-    ...init,
-    headers,
-    body:
-      body === undefined
-        ? undefined
-        : body instanceof FormData
-          ? body
-          : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      body:
+        body === undefined
+          ? undefined
+          : body instanceof FormData
+            ? body
+            : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiClientError({
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: `Unable to reach API server (${API_BASE_URL}). Make sure the backend server is running.`,
+    });
+  }
 
   if (
     response.status === 401 &&

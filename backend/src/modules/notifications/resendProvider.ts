@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import { env } from '../../config/env.js';
+import { AppError } from '../../shared/errors/index.js';
 import { logger } from '../../shared/logger/index.js';
 import type {
   EmailNotificationPayload,
@@ -99,7 +100,7 @@ export class ResendEmailProvider implements NotificationProvider {
         { provider: this.providerName, to: input.to, eventType: input.eventType, error },
         'Resend email delivery failed',
       );
-      throw new Error(`Resend email delivery failed: ${error.message}`);
+      throw new AppError('EMAIL_DELIVERY_FAILED', 502, `Email delivery failed: ${error.message}`);
     }
 
     logger.info(
@@ -130,7 +131,7 @@ export class ResendEmailProvider implements NotificationProvider {
         { provider: this.providerName, to: input.to, purpose: input.purpose, error },
         'Resend OTP email delivery failed',
       );
-      throw new Error(`Resend OTP delivery failed: ${error.message}`);
+      throw new AppError('EMAIL_DELIVERY_FAILED', 502, `OTP email delivery failed: ${error.message}`);
     }
 
     logger.info(
