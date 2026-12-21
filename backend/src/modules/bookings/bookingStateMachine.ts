@@ -114,6 +114,7 @@ const TRANSITION_GRAPH: Record<BookingState, Partial<Record<BookingState, Transi
   [BookingState.AWAITING_PAYMENT]: {
     [BookingState.PAYMENT_CAPTURED]: { allowedActors: ['system'] },
     [BookingState.PENDING_TALENT_DECISION]: { allowedActors: ['system'] },
+    [BookingState.ACCEPTED]: { allowedActors: ['system'] },
     [BookingState.CANCELLED]: { allowedActors: ['customer', 'system'] },
   },
   [BookingState.PAYMENT_CAPTURED]: {
@@ -121,6 +122,7 @@ const TRANSITION_GRAPH: Record<BookingState, Partial<Record<BookingState, Transi
   },
   [BookingState.PENDING_TALENT_DECISION]: {
     [BookingState.ACCEPTED]: { allowedActors: ['talent', 'manager'] },
+    [BookingState.AWAITING_PAYMENT]: { allowedActors: ['talent', 'manager'] },
     [BookingState.REJECTED]: { allowedActors: ['talent', 'manager'] },
     [BookingState.EXPIRED]: { allowedActors: ['system'] },
     [BookingState.CANCELLED]: { allowedActors: ['customer'] },

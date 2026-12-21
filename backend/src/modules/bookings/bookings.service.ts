@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { pool, withTransaction } from '../../config/database.js';
+import { env } from '../../config/env.js';
 import {
   BusinessRuleError,
   ConflictError,
@@ -10,6 +11,7 @@ import {
   ValidationError,
 } from '../../shared/errors/index.js';
 import { getConfigInt, getConfigJson, getOptionalConfigJson } from '../platform-config/config_schema.js';
+import { enqueueJob } from '../jobs/jobRunner.js';
 import { notifyUserEmail } from '../notifications/notification.service.js';
 import { createOrderForBookingInTx, getActivePaymentProvider } from '../payments/payment.service.js';
 import {
@@ -24,6 +26,12 @@ import {
   validateBookingTransition,
   type BookingActorRole,
 } from './bookingStateMachine.js';
+import {
+  evaluateDateAvailability,
+  getNextWeekWindow,
+  type AvailabilityBlockRecord,
+  type AvailabilityRuleRecord,
+} from '../catalog/nextWeekWindow.js';
 
 function assertUuid(id: string, field = 'bookingId'): void {
   if (!z.string().uuid().safeParse(id).success) {
@@ -37,7 +45,26 @@ function generateBookingRef(): string {
   return `CFM-${randomBytes(4).toString('hex').toUpperCase()}`;
 }
 
+function getBookingFlowMode(): 'PAY_FIRST' | 'ACCEPT_FIRST' {
+  const raw = (process.env.BOOKING_FLOW_MODE ?? env.BOOKING_FLOW_MODE ?? 'PAY_FIRST').trim().toUpperCase();
+  return raw === 'ACCEPT_FIRST' ? 'ACCEPT_FIRST' : 'PAY_FIRST';
+}
+
+function formatDateOnly(val: Date | string | null | undefined): string | null {
+  if (!val) return null;
+  if (val instanceof Date) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return String(val).slice(0, 10);
+}
+
 function mapBooking(row: repo.BookingRow) {
+  const flowMode = getBookingFlowMode();
+  const isPostAcceptancePayment =
+    row.booking_status === 'pending_payment' && row.talent_responded_at !== null;
   return {
     id: row.id,
     bookingReference: row.booking_reference,
@@ -49,6 +76,8 @@ function mapBooking(row: repo.BookingRow) {
     quoteId: row.quote_id,
     bookingStatus: row.booking_status,
     canonicalState: fromDbBookingStatus(row.booking_status),
+    awaitingPaymentAfterAccept: isPostAcceptancePayment,
+    flowMode,
     payoutEligibilityStatus: row.payout_eligibility_status,
     subtotalAmountMinor: Number(row.subtotal_amount_minor),
     platformFeeMinor: Number(row.platform_fee_minor),
@@ -58,6 +87,9 @@ function mapBooking(row: repo.BookingRow) {
     paymentConfirmedAt: row.payment_confirmed_at,
     talentResponseDeadlineAt: row.talent_response_deadline_at,
     talentRespondedAt: row.talent_responded_at,
+    requestedDate: formatDateOnly(row.requested_date),
+    requestedSlotStart: row.requested_slot_start ?? null,
+    requestedSlotEnd: row.requested_slot_end ?? null,
     completedAt: row.completed_at,
     cancelledAt: row.cancelled_at,
     cancellationReason: row.cancellation_reason,
@@ -179,13 +211,53 @@ async function lazilyExpireIfPastDeadline(
       toState: BookingState.EXPIRED,
       actorUserId: null,
       actorRole: 'system',
-      reason: '24-hour talent response deadline elapsed (lazy expiration check)',
+      reason: 'Talent response deadline elapsed (lazy expiration check)',
     });
-    await initiateFullRefundForBookingInTx(client, getActivePaymentProvider(), {
-      bookingId: expiredBooking.id,
-      reasonCode: 'booking_expired',
-      initiatedByUserId: null,
-    });
+    const capturedRes = await client.query<{ id: string }>(
+      `SELECT id FROM payments WHERE booking_id = $1 AND status = 'captured' LIMIT 1`,
+      [expiredBooking.id],
+    );
+    const hadCapturedPayment = capturedRes.rows.length > 0;
+    if (hadCapturedPayment) {
+      await initiateFullRefundForBookingInTx(client, getActivePaymentProvider(), {
+        bookingId: expiredBooking.id,
+        reasonCode: 'booking_expired',
+        initiatedByUserId: null,
+      });
+    }
+    const parties = await client.query<{ cust_user_id: string; talent_user_id: string }>(
+      `SELECT cp.user_id AS cust_user_id, ta.user_id AS talent_user_id
+       FROM bookings b
+       JOIN customer_profiles cp ON cp.id = b.customer_profile_id
+       JOIN talent_accounts ta ON ta.id = b.talent_account_id
+       WHERE b.id = $1`,
+      [expiredBooking.id],
+    );
+    const party = parties.rows[0];
+    if (party) {
+      await notifyUserEmail(
+        {
+          userId: party.cust_user_id,
+          eventType: 'BOOKING_EXPIRED',
+          title: `Booking ${expiredBooking.booking_reference} expired`,
+          body: hadCapturedPayment
+            ? `Your booking ${expiredBooking.booking_reference} expired because the celebrity did not respond before the deadline. A full refund has been initiated.`
+            : `Your booking request ${expiredBooking.booking_reference} expired because the celebrity did not respond before the deadline.`,
+          payload: { bookingId: expiredBooking.id },
+        },
+        client,
+      );
+      await notifyUserEmail(
+        {
+          userId: party.talent_user_id,
+          eventType: 'BOOKING_EXPIRED',
+          title: `Booking request ${expiredBooking.booking_reference} expired`,
+          body: `Booking ${expiredBooking.booking_reference} has automatically expired after the response deadline passed without acceptance.`,
+          payload: { bookingId: expiredBooking.id },
+        },
+        client,
+      );
+    }
     return { booking: expiredBooking, expiredNow: true };
   }
 
@@ -203,6 +275,9 @@ export async function createBooking(
       | 'brand_endorsement'
       | 'live_appearance_event';
     quoteId?: string;
+    requestedDate?: string;
+    requestedSlotStart?: string;
+    requestedSlotEnd?: string;
     shoutoutDetails?: {
       recipientName: string;
       occasion: string;
@@ -260,8 +335,14 @@ export async function createBooking(
     }
   }
 
-  // Verify config key is readable at booking creation (used when payment webhook opens 24h window)
+  // Verify config keys are readable at booking creation
   await getConfigInt('talent_response_ttl_hours');
+  const deadlineHours = await getOptionalConfigJson(
+    'talent_response_deadline_hours',
+    z.number().int().min(24).max(48),
+    48,
+  );
+  const flowMode = getBookingFlowMode();
 
   return withTransaction(async (client) => {
     const custRes = await client.query<{ id: string }>(
@@ -319,6 +400,122 @@ export async function createBooking(
     }
     if (offering.talent_user_id === actorUserId) {
       throw new BusinessRuleError('Cannot place a booking with your own talent account');
+    }
+
+    if (input.requestedDate || input.requestedSlotStart) {
+      if (!input.requestedDate) {
+        throw new BusinessRuleError(
+          'requestedDate is required when selecting an availability time slot',
+          'MISSING_BOOKING_DATE',
+        );
+      }
+
+      const window = getNextWeekWindow();
+      if (input.requestedDate <= window.todayIso) {
+        throw new BusinessRuleError(
+          'Bookings cannot be placed for today or past dates',
+          'BOOKING_DATE_IN_PAST',
+        );
+      }
+      if (
+        input.requestedDate < window.weekStartDate ||
+        input.requestedDate > window.weekEndDate
+      ) {
+        throw new BusinessRuleError(
+          `Bookings can only be placed within next week's window (${window.weekStartDate} to ${window.weekEndDate})`,
+          'BOOKING_OUTSIDE_NEXT_WEEK_WINDOW',
+        );
+      }
+
+      const rulesRes = await client.query<{
+        id: string;
+        day_of_week: number;
+        specific_date: string | null;
+        start_time_local: string;
+        end_time_local: string;
+        timezone: string;
+        slot_duration_minutes: number;
+        appearance_type: 'online' | 'offline';
+        location: string | null;
+        is_published: boolean;
+      }>(
+        `SELECT id, day_of_week, specific_date::text, start_time_local::text, end_time_local::text,
+                timezone, slot_duration_minutes, appearance_type, location, is_published
+         FROM talent_availability_rules
+         WHERE talent_profile_id = $1 AND is_active = true AND is_published = true`,
+        [input.talentProfileId],
+      );
+      const blocksRes = await client.query<{
+        id: string;
+        block_type: string;
+        start_at: Date;
+        end_at: Date;
+      }>(
+        `SELECT id, block_type, start_at, end_at
+         FROM talent_availability_blocks
+         WHERE talent_profile_id = $1 AND end_at > now()`,
+        [input.talentProfileId],
+      );
+      const pubRes = await client.query<{ id: string }>(
+        `SELECT id FROM talent_availability_publications
+         WHERE talent_profile_id = $1 AND week_start_date = $2::date
+         LIMIT 1`,
+        [input.talentProfileId, window.weekStartDate],
+      );
+
+      const rules: AvailabilityRuleRecord[] = rulesRes.rows.map((r) => ({
+        id: r.id,
+        dayOfWeek: r.day_of_week,
+        specificDate: r.specific_date,
+        startTimeLocal: r.start_time_local,
+        endTimeLocal: r.end_time_local,
+        timezone: r.timezone,
+        slotDurationMinutes: r.slot_duration_minutes,
+        appearanceType: r.appearance_type,
+        location: r.location,
+        isPublished: r.is_published,
+      }));
+      const blocks: AvailabilityBlockRecord[] = blocksRes.rows.map((b) => ({
+        id: b.id,
+        blockType: b.block_type,
+        startAt: b.start_at,
+        endAt: b.end_at,
+      }));
+
+      const dateAvailability = evaluateDateAvailability({
+        dateIso: input.requestedDate,
+        window,
+        rules,
+        blocks,
+        weekExplicitlyPublished: pubRes.rows.length > 0,
+      });
+
+      if (dateAvailability.isBlocked) {
+        throw new BusinessRuleError(
+          'Date is blocked by celebrity',
+          'DATE_BLOCKED_BY_CELEBRITY',
+        );
+      }
+
+      if (dateAvailability.slots.length === 0) {
+        throw new BusinessRuleError(
+          dateAvailability.reason ?? 'No availability published for this date',
+          'NO_AVAILABILITY_FOR_DATE',
+        );
+      }
+
+      if (input.requestedSlotStart) {
+        const normalizedStart = input.requestedSlotStart.slice(0, 5);
+        const matchingSlot = dateAvailability.slots.find(
+          (slot) => slot.startTimeLocal === normalizedStart,
+        );
+        if (!matchingSlot) {
+          throw new BusinessRuleError(
+            'Selected time slot is unavailable or blocked by celebrity',
+            'SLOT_UNAVAILABLE',
+          );
+        }
+      }
     }
 
     let subtotalMinor = 0;
@@ -410,22 +607,26 @@ export async function createBooking(
       currency = quote.currency;
     }
 
-    // Pre-payment flow (Phase 6): booking starts in 'pending_payment' (AWAITING_PAYMENT)
-    // with talent_response_deadline_at = NULL. Payment webhook transitions it to
-    // 'awaiting_talent_response' and starts the 24-hour deadline.
+    const initialStatus =
+      flowMode === 'ACCEPT_FIRST' ? 'awaiting_talent_response' : 'pending_payment';
+    const acceptFirstHours = flowMode === 'ACCEPT_FIRST' ? deadlineHours : null;
+
     const insertRes = await client.query<repo.BookingRow>(
       `INSERT INTO bookings (
          booking_reference, customer_profile_id, talent_profile_id, talent_account_id,
          offering_id, service_id, service_code, quote_id,
          booking_status, payout_eligibility_status,
          subtotal_amount_minor, total_amount_minor, currency,
-         talent_response_deadline_at, created_by_user_id
+         talent_response_deadline_at, requested_date, requested_slot_start, requested_slot_end,
+         created_by_user_id
        ) VALUES (
          $1, $2, $3, $4,
          $5, $6, $7, $8,
-         'pending_payment', 'not_eligible',
-         $9, $9, $10,
-         NULL, $11
+         $9, 'not_eligible',
+         $10, $10, $11,
+         CASE WHEN $12::int IS NOT NULL THEN now() + make_interval(hours => $12::int) ELSE NULL END,
+         $13::date, $14, $15,
+         $16
        ) RETURNING *`,
       [
         generateBookingRef(),
@@ -436,8 +637,13 @@ export async function createBooking(
         offering.service_id,
         input.serviceCode,
         input.quoteId ?? null,
+        initialStatus,
         subtotalMinor,
         currency,
+        acceptFirstHours,
+        input.requestedDate ?? null,
+        input.requestedSlotStart ? input.requestedSlotStart.slice(0, 5) : null,
+        input.requestedSlotEnd ? input.requestedSlotEnd.slice(0, 5) : null,
         actorUserId,
       ],
     );
@@ -527,18 +733,43 @@ export async function createBooking(
     await repo.insertBookingStatusHistory(client, {
       bookingId: booking.id,
       fromStatus: null,
-      toStatus: 'pending_payment',
+      toStatus: initialStatus,
       actorUserId,
       actorType: 'customer',
-      reason: 'Booking created; awaiting payment',
+      reason:
+        flowMode === 'ACCEPT_FIRST'
+          ? 'Booking request sent; awaiting celebrity acceptance before payment'
+          : 'Booking created; awaiting payment',
     });
 
-    const paymentOrder = await createOrderForBookingInTx(client, {
-      bookingId: booking.id,
-      bookingReference: booking.booking_reference,
-      amountMinor: Number(booking.total_amount_minor),
-      currency: booking.currency,
-    });
+    let paymentOrder: Awaited<ReturnType<typeof createOrderForBookingInTx>> | null = null;
+    if (flowMode === 'ACCEPT_FIRST') {
+      if (booking.talent_response_deadline_at) {
+        await enqueueJob(client, {
+          jobType: 'booking_expiry',
+          idempotencyKey: `booking_expiry:${booking.id}`,
+          payload: { bookingId: booking.id },
+          runAt: booking.talent_response_deadline_at,
+        });
+      }
+      await notifyUserEmail(
+        {
+          userId: offering.talent_user_id,
+          eventType: 'BOOKING_NEW_REQUEST',
+          title: `New booking request ${booking.booking_reference}`,
+          body: `You have a new booking request (${booking.booking_reference}). Please accept or reject within ${deadlineHours} hours.`,
+          payload: { bookingId: booking.id },
+        },
+        client,
+      );
+    } else {
+      paymentOrder = await createOrderForBookingInTx(client, {
+        bookingId: booking.id,
+        bookingReference: booking.booking_reference,
+        amountMinor: Number(booking.total_amount_minor),
+        currency: booking.currency,
+      });
+    }
 
     const history = await repo.getStatusHistory(booking.id, client);
     return {
@@ -549,8 +780,21 @@ export async function createBooking(
   });
 }
 
-export async function listScopedBookings(actorUserId: string) {
+export async function listScopedBookings(actorUserId: string, statusFilter?: string) {
   return withTransaction(async (client) => {
+    const validStatus =
+      statusFilter && statusFilter.trim().length > 0 ? statusFilter.trim() : null;
+    const params: unknown[] = [actorUserId];
+    let statusSql = '';
+    if (validStatus) {
+      if (validStatus === 'awaiting_payment') {
+        statusSql = `AND b.booking_status = 'pending_payment'`;
+      } else {
+        params.push(validStatus);
+        statusSql = `AND b.booking_status = $2`;
+      }
+    }
+
     const res = await client.query<repo.BookingRow>(
       `SELECT DISTINCT b.*
        FROM bookings b
@@ -562,11 +806,12 @@ export async function listScopedBookings(actorUserId: string) {
          AND (tm.talent_profile_id IS NULL OR tm.talent_profile_id = b.talent_profile_id)
        LEFT JOIN manager_permissions mp ON mp.talent_manager_id = tm.id
        LEFT JOIN permissions p ON p.id = mp.permission_id AND p.code = 'booking:read_own_scoped'
-       WHERE (cp.user_id = $1 AND cp.deleted_at IS NULL)
+       WHERE ((cp.user_id = $1 AND cp.deleted_at IS NULL)
           OR ta.user_id = $1
-          OR p.id IS NOT NULL
+          OR p.id IS NOT NULL)
+         ${statusSql}
        ORDER BY b.created_at DESC`,
-      [actorUserId],
+      params,
     );
 
     const results = [];
@@ -640,14 +885,27 @@ export async function acceptBooking(actorUserId: string, bookingId: string) {
       return { expired: true as const };
     }
 
+    const needsPaymentAfterAccept = maybeExpired.payment_confirmed_at === null;
     const updated = await applyTransitionInTx(client, {
       booking: maybeExpired,
-      toState: BookingState.ACCEPTED,
+      toState: needsPaymentAfterAccept ? BookingState.AWAITING_PAYMENT : BookingState.ACCEPTED,
       actorUserId,
       actorRole,
-      reason: 'Talent accepted booking',
+      reason: needsPaymentAfterAccept
+        ? 'Talent accepted booking; awaiting customer payment'
+        : 'Talent accepted booking',
       extraSetSql: 'talent_responded_at = now()',
     });
+
+    let paymentOrder: Awaited<ReturnType<typeof createOrderForBookingInTx>> | null = null;
+    if (needsPaymentAfterAccept) {
+      paymentOrder = await createOrderForBookingInTx(client, {
+        bookingId: updated.id,
+        bookingReference: updated.booking_reference,
+        amountMinor: Number(updated.total_amount_minor),
+        currency: updated.currency,
+      });
+    }
 
     const custUser = await client.query<{ user_id: string }>(
       `SELECT user_id FROM customer_profiles WHERE id = $1`,
@@ -657,9 +915,11 @@ export async function acceptBooking(actorUserId: string, bookingId: string) {
       await notifyUserEmail(
         {
           userId: custUser.rows[0].user_id,
-          eventType: 'BOOKING_ACCEPTED',
+          eventType: needsPaymentAfterAccept ? 'BOOKING_ACCEPTED_PAYMENT_REQUIRED' : 'BOOKING_ACCEPTED',
           title: `Booking ${updated.booking_reference} accepted`,
-          body: `Your booking ${updated.booking_reference} has been accepted by the talent.`,
+          body: needsPaymentAfterAccept
+            ? `Your booking ${updated.booking_reference} was accepted by the talent. Complete payment to confirm your session.`
+            : `Your booking ${updated.booking_reference} has been accepted by the talent.`,
           payload: { bookingId: updated.id },
         },
         client,
@@ -667,7 +927,11 @@ export async function acceptBooking(actorUserId: string, bookingId: string) {
     }
 
     const history = await repo.getStatusHistory(updated.id, client);
-    return { expired: false as const, booking: mapBooking(updated), statusHistory: history };
+    return {
+      expired: false as const,
+      booking: { ...mapBooking(updated), ...(paymentOrder ? { paymentOrder } : {}) },
+      statusHistory: history,
+    };
   });
 
   if (outcome.expired) {
@@ -716,11 +980,18 @@ export async function rejectBooking(actorUserId: string, bookingId: string, reas
       extraSetSql: 'talent_responded_at = now()',
     });
 
-    const refund = await initiateFullRefundForBookingInTx(client, getActivePaymentProvider(), {
-      bookingId: updated.id,
-      reasonCode: 'talent_rejected',
-      initiatedByUserId: actorUserId,
-    });
+    const capturedPay = await client.query<{ id: string }>(
+      `SELECT id FROM payments WHERE booking_id = $1 AND status = 'captured' LIMIT 1`,
+      [updated.id],
+    );
+    const refund =
+      capturedPay.rows.length > 0
+        ? await initiateFullRefundForBookingInTx(client, getActivePaymentProvider(), {
+            bookingId: updated.id,
+            reasonCode: 'talent_rejected',
+            initiatedByUserId: actorUserId,
+          })
+        : null;
 
     const custUser = await client.query<{ user_id: string }>(
       `SELECT user_id FROM customer_profiles WHERE id = $1`,

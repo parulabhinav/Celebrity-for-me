@@ -330,13 +330,20 @@ export async function processPaymentWebhook(input: {
 
         const booking = await findBookingByIdForUpdate(client, payment.booking_id);
         if (booking && booking.booking_status === 'pending_payment') {
+          const alreadyAcceptedByTalent = booking.talent_responded_at !== null;
+          const targetState = alreadyAcceptedByTalent
+            ? BookingState.ACCEPTED
+            : BookingState.PENDING_TALENT_DECISION;
+
           const { nextDbStatus } = validateBookingTransition({
             fromState: fromDbBookingStatus(booking.booking_status),
-            toState: BookingState.PENDING_TALENT_DECISION,
+            toState: targetState,
             actorRole: 'system',
           });
 
-          const deadlineAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
+          const deadlineAt = alreadyAcceptedByTalent
+            ? booking.talent_response_deadline_at
+            : new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
           await client.query(
             `UPDATE bookings
@@ -354,16 +361,20 @@ export async function processPaymentWebhook(input: {
             toStatus: nextDbStatus,
             actorUserId: null,
             actorType: 'system',
-            reason: `Payment captured via ${provider.providerName} webhook; 24h talent decision window opened`,
+            reason: alreadyAcceptedByTalent
+              ? `Payment captured via ${provider.providerName} webhook; accepted booking confirmed`
+              : `Payment captured via ${provider.providerName} webhook; 24h talent decision window opened`,
             metadata: { providerEventId: event.providerEventId },
           });
 
-          await enqueueJob(client, {
-            jobType: 'booking_expiry',
-            idempotencyKey: `booking_expiry:${booking.id}`,
-            payload: { bookingId: booking.id },
-            runAt: deadlineAt,
-          });
+          if (!alreadyAcceptedByTalent && deadlineAt) {
+            await enqueueJob(client, {
+              jobType: 'booking_expiry',
+              idempotencyKey: `booking_expiry:${booking.id}`,
+              payload: { bookingId: booking.id },
+              runAt: deadlineAt,
+            });
+          }
 
           const parties = await client.query<{ cust_user_id: string; talent_user_id: string }>(
             `SELECT cp.user_id AS cust_user_id, ta.user_id AS talent_user_id
@@ -380,7 +391,9 @@ export async function processPaymentWebhook(input: {
                 userId: party.cust_user_id,
                 eventType: 'PAYMENT_CAPTURED',
                 title: `Payment confirmed for booking ${booking.booking_reference}`,
-                body: `Your payment for booking ${booking.booking_reference} has been captured. The talent has 24 hours to respond.`,
+                body: alreadyAcceptedByTalent
+                  ? `Your payment for booking ${booking.booking_reference} has been captured and your accepted session is now confirmed.`
+                  : `Your payment for booking ${booking.booking_reference} has been captured. The talent has 24 hours to respond.`,
                 payload: { bookingId: booking.id },
               },
               client,
@@ -388,9 +401,15 @@ export async function processPaymentWebhook(input: {
             await notifyUserEmail(
               {
                 userId: party.talent_user_id,
-                eventType: 'BOOKING_NEW_PAID_REQUEST',
-                title: `New paid booking request ${booking.booking_reference}`,
-                body: `You have a new paid booking request (${booking.booking_reference}). Please accept or reject within 24 hours.`,
+                eventType: alreadyAcceptedByTalent
+                  ? 'BOOKING_CONFIRMED_PAID'
+                  : 'BOOKING_NEW_PAID_REQUEST',
+                title: alreadyAcceptedByTalent
+                  ? `Payment completed for accepted booking ${booking.booking_reference}`
+                  : `New paid booking request ${booking.booking_reference}`,
+                body: alreadyAcceptedByTalent
+                  ? `Patron completed escrow payment for ${booking.booking_reference}. You can now proceed with fulfilment.`
+                  : `You have a new paid booking request (${booking.booking_reference}). Please accept or reject within 24 hours.`,
                 payload: { bookingId: booking.id },
               },
               client,

@@ -173,7 +173,13 @@ function BookingDetailContent() {
               </span>
             </div>
             <span className="px-3 py-1 rounded-full bg-primary-fixed/50 text-primary font-label-caps text-label-caps font-bold">
-              {booking.bookingStatus === 'pending_payment' ? 'Awaiting Capture' : 'Captured'}
+              {booking.bookingStatus === 'pending_payment'
+                ? 'Awaiting Payment'
+                : booking.bookingStatus === 'awaiting_talent_response' && !booking.paymentConfirmedAt
+                  ? 'Pending Star Approval'
+                  : booking.paymentConfirmedAt
+                    ? 'Captured'
+                    : booking.bookingStatus.replace(/_/g, ' ')}
             </span>
           </div>
 
@@ -213,16 +219,30 @@ function BookingDetailContent() {
           )}
 
           {booking.bookingStatus === 'pending_payment' ? (
-            <button
-              type="button"
-              disabled={paying}
-              onClick={() => void handleCompleteMockPayment()}
-              className="w-full py-3.5 px-6 rounded-full bg-primary hover:bg-primary-container text-white font-label-lg text-label-lg font-bold shadow-lg transition-all disabled:opacity-60"
-            >
-              {paying
-                ? 'Processing Mock Webhook...'
-                : 'Simulate Mock Payment & Capture Escrow'}
-            </button>
+            <div className="space-y-2">
+              {booking.talentRespondedAt && (
+                <p className="text-xs font-semibold text-primary">
+                  Celebrity accepted your request! Complete escrow payment to lock in the session.
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={paying}
+                onClick={() => void handleCompleteMockPayment()}
+                className="w-full py-3.5 px-6 rounded-full bg-primary hover:bg-primary-container text-white font-label-lg text-label-lg font-bold shadow-lg transition-all disabled:opacity-60"
+              >
+                {paying
+                  ? 'Processing Mock Webhook...'
+                  : 'Complete Mock Escrow Payment'}
+              </button>
+            </div>
+          ) : booking.bookingStatus === 'awaiting_talent_response' && !booking.paymentConfirmedAt ? (
+            <div className="p-space-sm rounded-[0.75rem] bg-secondary-fixed/50 text-on-secondary-fixed font-body-sm text-body-sm flex items-center gap-2">
+              <span className="material-symbols-outlined text-secondary">schedule</span>
+              <span>
+                Request sent. Wait for celebrity acceptance before payment (24h decision window).
+              </span>
+            </div>
           ) : (
             <div className="p-space-sm rounded-[0.75rem] bg-primary-fixed/40 text-on-primary-fixed font-body-sm text-body-sm flex items-center gap-2">
               <span className="material-symbols-outlined text-primary">verified_user</span>

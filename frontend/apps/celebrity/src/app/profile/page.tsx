@@ -4,11 +4,13 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CelebrityShell } from '@/components/CelebrityShell';
 import { GlassCard } from '@cfm/ui/GlassCard';
+import { InitialsAvatar, InitialsCover } from '@cfm/ui/InitialsAvatar';
 import { useAuth } from '@cfm/api/AuthContext';
 import { isTalentManagerOnly } from '@cfm/api/ProtectedRoute';
 import {
   listAccessibleTalentProfiles,
   updateTalentProfile,
+  uploadMediaAssetFile,
   type AccessibleTalentProfile,
 } from '@cfm/api/portal';
 
@@ -38,6 +40,7 @@ export default function PortalProfilePage() {
   const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [categoriesText, setCategoriesText] = useState('Cinema, Creators');
   const [languagesText, setLanguagesText] = useState('Telugu, Hindi, English');
+  const [uploadingKind, setUploadingKind] = useState<'avatar' | 'cover' | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -88,6 +91,40 @@ export default function PortalProfilePage() {
     },
   });
 
+  const handleImageUpload = async (
+    kind: 'avatar' | 'cover',
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeProfile) return;
+    setFeedback(null);
+    setUploadingKind(kind);
+    try {
+      const uploaded = await uploadMediaAssetFile(
+        kind === 'avatar' ? 'profile_avatar' : 'profile_cover',
+        file,
+      );
+      await updateTalentProfile(activeProfile.id, {
+        ...(kind === 'avatar'
+          ? { profileImageAssetId: uploaded.id }
+          : { coverImageAssetId: uploaded.id }),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['portal-profiles'] });
+      setFeedback({
+        type: 'success',
+        text: `${kind === 'avatar' ? 'Profile avatar' : 'Cover photo'} uploaded to ${uploaded.storageProvider.toUpperCase()} storage and saved.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to upload image.',
+      });
+    } finally {
+      setUploadingKind(null);
+      e.target.value = '';
+    }
+  };
+
   return (
     <CelebrityShell
       title="Celebrity Profile & Storefront"
@@ -108,6 +145,55 @@ export default function PortalProfilePage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
           <div className="lg:col-span-8">
             <GlassCard className="p-space-lg border border-outline-variant/25 space-y-space-md">
+              {/* Avatar & Cover Media Upload Preview */}
+              <div className="rounded-[0.9rem] overflow-hidden border border-outline-variant/25 bg-surface-container-low/60">
+                <div className="relative h-40 w-full">
+                  <InitialsCover
+                    name={activeProfile.displayName}
+                    imageUrl={activeProfile.coverImageUrl}
+                    className="h-40 w-full"
+                    initialsClassName="text-4xl"
+                  />
+                  <label className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-surface-container-lowest/90 text-primary text-[11px] font-bold cursor-pointer shadow-sm hover:bg-white">
+                    {uploadingKind === 'cover' ? 'Uploading Cover...' : 'Upload Cover Photo'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      disabled={Boolean(uploadingKind)}
+                      onChange={(e) => void handleImageUpload('cover', e)}
+                    />
+                  </label>
+                </div>
+                <div className="px-4 pb-4 -mt-8 relative flex flex-wrap items-end justify-between gap-3">
+                  <div className="flex items-end gap-3">
+                    <InitialsAvatar
+                      name={activeProfile.displayName}
+                      imageUrl={activeProfile.profileImageUrl}
+                      size="xl"
+                    />
+                    <div className="pb-1">
+                      <p className="font-display text-base font-bold text-on-surface">
+                        {activeProfile.displayName}
+                      </p>
+                      <p className="text-[11px] text-on-surface-variant">
+                        Stored on DBByte Object Storage (Fallback: Initials Placeholder)
+                      </p>
+                    </div>
+                  </div>
+                  <label className="px-3.5 py-1.5 rounded-full bg-primary text-on-primary text-xs font-bold cursor-pointer shadow-sm">
+                    {uploadingKind === 'avatar' ? 'Uploading Avatar...' : 'Upload Profile Avatar'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      disabled={Boolean(uploadingKind)}
+                      onChange={(e) => void handleImageUpload('avatar', e)}
+                    />
+                  </label>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-outline-variant/25">
                 <div className="flex items-center gap-2">
                   <span className="font-display text-xl font-bold text-on-surface">

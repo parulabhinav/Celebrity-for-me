@@ -12,6 +12,7 @@ function CustomerLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const explicitNext = searchParams.get('next');
+  const reason = searchParams.get('reason');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,6 +59,12 @@ function CustomerLoginForm() {
           Sign in to discover stars, manage your wishlist, and track concierge bookings.
         </p>
       </div>
+
+      {reason === 'signin_required' && !errorMessage && (
+        <div className="mb-space-md p-space-sm rounded-[0.5rem] bg-secondary-fixed/70 border border-secondary-container text-on-secondary-fixed font-body-sm text-body-sm">
+          Please sign in to book your celebrity moment.
+        </div>
+      )}
 
       {errorMessage && (
         <div className="mb-space-md p-space-sm rounded-[0.5rem] bg-error-container text-on-error-container font-body-sm text-body-sm">

@@ -21,6 +21,8 @@ export const createTalentProfileSchema = z
     isPrimary: z.boolean().optional().default(false),
     isDiscoverable: z.boolean().optional().default(true),
     socialLinks: z.record(z.string().url()).optional().default({}),
+    profileImageAssetId: z.string().uuid().nullable().optional(),
+    coverImageAssetId: z.string().uuid().nullable().optional(),
     categoryIds: z.array(z.string().uuid()).optional(),
     languageIds: z.array(z.string().uuid()).optional(),
   })
@@ -34,6 +36,8 @@ export const updateTalentProfileSchema = z
     isPrimary: z.boolean().optional(),
     isDiscoverable: z.boolean().optional(),
     socialLinks: z.record(z.string().url()).optional(),
+    profileImageAssetId: z.string().uuid().nullable().optional(),
+    coverImageAssetId: z.string().uuid().nullable().optional(),
     categoryIds: z.array(z.string().uuid()).optional(),
     languageIds: z.array(z.string().uuid()).optional(),
   })

@@ -14,6 +14,8 @@ export default defineConfig({
     clearMocks: true,
     restoreMocks: true,
     env: {
+      BOOKING_FLOW_MODE: 'PAY_FIRST',
+      STORAGE_PROVIDER: 'local',
       ENCRYPTION_KEY_32_BYTES:
         process.env.ENCRYPTION_KEY_32_BYTES ??
         '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',

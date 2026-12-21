@@ -9,6 +9,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '../../shared/errors/index.js';
+import { resolvePublicAssetUrl } from '../media/media.service.js';
 
 export interface TalentAccountRow {
   id: string;
@@ -30,6 +31,8 @@ export interface TalentProfileRow {
   headline: string | null;
   is_primary: boolean;
   is_discoverable: boolean;
+  profile_image_asset_id: string | null;
+  cover_image_asset_id: string | null;
   social_links_json: Record<string, string>;
   created_at: Date;
   updated_at: Date;
@@ -67,7 +70,10 @@ function mapTalentAccount(row: TalentAccountRow) {
   };
 }
 
-function mapTalentProfile(row: TalentProfileRow) {
+function mapTalentProfile(
+  row: TalentProfileRow,
+  urls?: { profileImageUrl: string | null; coverImageUrl: string | null },
+) {
   return {
     id: row.id,
     talentAccountId: row.talent_account_id,
@@ -77,6 +83,10 @@ function mapTalentProfile(row: TalentProfileRow) {
     headline: row.headline,
     isPrimary: row.is_primary,
     isDiscoverable: row.is_discoverable,
+    profileImageAssetId: row.profile_image_asset_id ?? null,
+    coverImageAssetId: row.cover_image_asset_id ?? null,
+    profileImageUrl: urls?.profileImageUrl ?? null,
+    coverImageUrl: urls?.coverImageUrl ?? null,
     socialLinks: row.social_links_json,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -218,6 +228,8 @@ export async function createTalentProfile(
     headline?: string;
     isPrimary: boolean;
     isDiscoverable: boolean;
+    profileImageAssetId?: string | null;
+    coverImageAssetId?: string | null;
     socialLinks: Record<string, string>;
     categoryIds?: string[];
     languageIds?: string[];
@@ -226,7 +238,7 @@ export async function createTalentProfile(
   const slug = input.slug ?? slugifyDisplayName(input.displayName);
 
   try {
-    return await withTransaction(async (client) => {
+    const result = await withTransaction(async (client) => {
       const acctRes = await client.query<TalentAccountRow>(
         `SELECT * FROM talent_accounts WHERE user_id = $1 FOR UPDATE`,
         [userId],
@@ -249,8 +261,9 @@ export async function createTalentProfile(
       const res = await client.query<TalentProfileRow>(
         `INSERT INTO talent_profiles (
            talent_account_id, slug, display_name, bio, headline,
-           is_primary, is_discoverable, social_links_json
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+           is_primary, is_discoverable, profile_image_asset_id, cover_image_asset_id,
+           social_links_json
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
          RETURNING *`,
         [
           account.id,
@@ -260,6 +273,8 @@ export async function createTalentProfile(
           input.headline ?? null,
           input.isPrimary,
           input.isDiscoverable,
+          input.profileImageAssetId ?? null,
+          input.coverImageAssetId ?? null,
           JSON.stringify(input.socialLinks),
         ],
       );
@@ -267,18 +282,25 @@ export async function createTalentProfile(
 
       await syncCategoriesAndLanguages(client, created.id, input.categoryIds, input.languageIds);
 
-      return {
-        ...mapTalentProfile(created),
-        verificationStatus: account.verification_status,
-      };
+      return { created, verificationStatus: account.verification_status };
     });
+
+    const [profileImageUrl, coverImageUrl] = await Promise.all([
+      resolvePublicAssetUrl(result.created.profile_image_asset_id),
+      resolvePublicAssetUrl(result.created.cover_image_asset_id),
+    ]);
+
+    return {
+      ...mapTalentProfile(result.created, { profileImageUrl, coverImageUrl }),
+      verificationStatus: result.verificationStatus,
+    };
   } catch (err: unknown) {
     if (typeof err === 'object' && err !== null && 'code' in err) {
       if (err.code === '23505') {
         throw new ConflictError('A talent profile with that slug already exists', ErrorCodes.IDEMPOTENCY_CONFLICT);
       }
       if (err.code === '23503') {
-        throw new ValidationError('Invalid categoryId or languageId supplied');
+        throw new ValidationError('Invalid categoryId, languageId, or mediaAssetId supplied');
       }
     }
     throw err;
@@ -304,11 +326,19 @@ export async function listAccessibleTalentProfiles(userId: string) {
     [userId],
   );
 
-  return res.rows.map((row) => ({
-    ...mapTalentProfile(row),
-    verificationStatus: row.verification_status,
-    accessRole: row.access_role,
-  }));
+  return Promise.all(
+    res.rows.map(async (row) => {
+      const [profileImageUrl, coverImageUrl] = await Promise.all([
+        resolvePublicAssetUrl(row.profile_image_asset_id),
+        resolvePublicAssetUrl(row.cover_image_asset_id),
+      ]);
+      return {
+        ...mapTalentProfile(row, { profileImageUrl, coverImageUrl }),
+        verificationStatus: row.verification_status,
+        accessRole: row.access_role,
+      };
+    }),
+  );
 }
 
 export async function updateTalentProfile(
@@ -320,13 +350,15 @@ export async function updateTalentProfile(
     headline?: string | null;
     isPrimary?: boolean;
     isDiscoverable?: boolean;
+    profileImageAssetId?: string | null;
+    coverImageAssetId?: string | null;
     socialLinks?: Record<string, string>;
     categoryIds?: string[];
     languageIds?: string[];
   },
 ) {
   try {
-    return await withTransaction(async (client) => {
+    const updatedRow = await withTransaction(async (client) => {
       const { profile, isOwner } = await assertActorCanManageTalentProfile(
         actorUserId,
         talentProfileId,
@@ -356,7 +388,9 @@ export async function updateTalentProfile(
              headline = $4,
              is_primary = $5,
              is_discoverable = $6,
-             social_links_json = $7::jsonb
+             profile_image_asset_id = $7,
+             cover_image_asset_id = $8,
+             social_links_json = $9::jsonb
          WHERE id = $1
          RETURNING *`,
         [
@@ -366,6 +400,12 @@ export async function updateTalentProfile(
           input.headline !== undefined ? input.headline : profile.headline,
           input.isPrimary !== undefined ? input.isPrimary : profile.is_primary,
           input.isDiscoverable !== undefined ? input.isDiscoverable : profile.is_discoverable,
+          input.profileImageAssetId !== undefined
+            ? input.profileImageAssetId
+            : profile.profile_image_asset_id,
+          input.coverImageAssetId !== undefined
+            ? input.coverImageAssetId
+            : profile.cover_image_asset_id,
           JSON.stringify(input.socialLinks ?? profile.social_links_json),
         ],
       );
@@ -377,11 +417,17 @@ export async function updateTalentProfile(
         input.languageIds,
       );
 
-      return mapTalentProfile(updatedRes.rows[0]!);
+      return updatedRes.rows[0]!;
     });
+
+    const [profileImageUrl, coverImageUrl] = await Promise.all([
+      resolvePublicAssetUrl(updatedRow.profile_image_asset_id),
+      resolvePublicAssetUrl(updatedRow.cover_image_asset_id),
+    ]);
+    return mapTalentProfile(updatedRow, { profileImageUrl, coverImageUrl });
   } catch (err: unknown) {
     if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23503') {
-      throw new ValidationError('Invalid categoryId or languageId supplied');
+      throw new ValidationError('Invalid categoryId, languageId, or mediaAssetId supplied');
     }
     throw err;
   }

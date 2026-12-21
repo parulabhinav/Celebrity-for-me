@@ -10,6 +10,17 @@ export interface TalentSlot {
   statusLabel: string;
 }
 
+export interface TalentPortfolioItem {
+  id: string;
+  mediaAssetId: string;
+  imageUrl: string | null;
+  title: string | null;
+  description: string | null;
+  eventDate: string | null;
+  location: string | null;
+  eventType: string | null;
+}
+
 export interface TalentProfileViewModel {
   id: string;
   slug: string;
@@ -19,9 +30,11 @@ export interface TalentProfileViewModel {
   categoryLabel: string;
   bio: string;
   portraitUrl: string;
+  coverImageUrl: string;
   superstarBadge: string;
   verified: boolean;
   completedCalls: string;
+  completedBookingsCount: number;
   onTimeSla: string;
   patronScore: string;
   rateInrFormatted: string;
@@ -31,6 +44,7 @@ export interface TalentProfileViewModel {
   agencyClearanceSubtitle: string;
   sanctionedEngagements: TalentEngagement[];
   slots: TalentSlot[];
+  portfolioItems: TalentPortfolioItem[];
   isFallbackMock: boolean;
   hasShoutoutOffering: boolean;
 }
@@ -42,6 +56,9 @@ export interface PublicTalentApiResponse {
     displayName: string;
     headline: string | null;
     bio: string | null;
+    profileImageUrl?: string | null;
+    coverImageUrl?: string | null;
+    completedBookingsCount?: number;
     verificationStatus: string;
     socialLinks?: Record<string, string>;
     categories?: Array<{ slug: string; name: string }>;
@@ -59,6 +76,7 @@ export interface PublicTalentApiResponse {
         currency: string;
       }>;
     }>;
+    portfolioItems?: TalentPortfolioItem[];
   };
 }
 
@@ -70,11 +88,12 @@ export const MAHESH_BABU_MOCK: TalentProfileViewModel = {
   dynastyTag: 'Ghattamaneni Dynasty',
   categoryLabel: 'Tollywood Cinema',
   bio: 'Celebrated Indian film icon, Ghattamaneni heir, and humanitarian. Dedicated to creating memorable, personal moments for ardent fans, corporate patrons, and philanthropic partners through bespoke 1-on-1 virtual chambers.',
-  portraitUrl:
-    'https://lh3.googleusercontent.com/aida-public/AB6AXuAq7dt0kTiGLMGnaqSS1mhUPO1ZMeRt6hMFc3pk7WwBoyIWOAcZb8Iq3u6gbFP0XvKtd_JfGKBSOt56g4go5S4nynnsrVMGtDv5FxeOFDZYVXZmmaisguFRLuMZWrkcEETL93OLPMhw5f7zowkSWw7coBTFHZrLpMh4ZnPZWuNGSPZo4tU_IQ_dN_ogNRV0ao4boOsRLPtFs_AJq1rBMX8qKHAzb6LQx0ZowlSbdU2B25C4z6XeNuXF7Q',
+  portraitUrl: '',
+  coverImageUrl: '',
   superstarBadge: 'SUPERSTAR ICON',
   verified: true,
   completedCalls: '340+',
+  completedBookingsCount: 340,
   onTimeSla: '99.8%',
   patronScore: '4.99',
   rateInrFormatted: '₹1,50,000',
@@ -106,6 +125,7 @@ export const MAHESH_BABU_MOCK: TalentProfileViewModel = {
     { time24: '20:30', label: '08:30 PM', status: 'last_call', statusLabel: 'Last Call' },
     { time24: '20:45', label: '08:45 PM', status: 'reserved', statusLabel: 'Reserved' },
   ],
+  portfolioItems: [],
   isFallbackMock: true,
   hasShoutoutOffering: false,
 };
@@ -131,6 +151,8 @@ export function mapApiProfileToTalentView(
 
   const rateAmountInr = primaryTier ? Math.round(primaryTier.amountMinor / 100) : 5000;
 
+  const completedCount = data.completedBookingsCount ?? 0;
+
   return {
     ...MAHESH_BABU_MOCK,
     id: data.id,
@@ -142,12 +164,16 @@ export function mapApiProfileToTalentView(
       data.bio ??
       'Verified CelebrityForMe talent profile available for bespoke 1-on-1 interactions.',
     categoryLabel: data.categories?.[0]?.name ?? 'Verified Roster',
-    portraitUrl: data.slug === 'mahesh-babu' ? MAHESH_BABU_MOCK.portraitUrl : '',
+    portraitUrl: data.profileImageUrl ?? '',
+    coverImageUrl: data.coverImageUrl ?? '',
     verified: data.verificationStatus === 'verified',
+    completedBookingsCount: completedCount,
+    completedCalls: String(completedCount),
     rateAmountInr,
     rateInrFormatted: formatInr(rateAmountInr),
     agencyClearanceTitle: 'Direct Agency Clearance',
     agencyClearanceSubtitle: `${data.displayName} Verified Management Mandate`,
+    portfolioItems: data.portfolioItems ?? [],
     isFallbackMock: false,
     hasShoutoutOffering: Boolean(shoutoutOffering),
   };

@@ -9,3 +9,4 @@ export * from './sessionWindow';
 export * from './mockTalents';
 export * from './wishlist';
 export * from './profilePrefs';
+export * from './availabilityCalendar';

@@ -6,6 +6,9 @@ export interface DiscoveryTalentSummary {
   displayName: string;
   headline: string | null;
   bio: string | null;
+  profileImageUrl?: string | null;
+  coverImageUrl?: string | null;
+  completedBookingsCount?: number;
   verificationStatus: string;
   socialLinks: Record<string, string>;
 }
@@ -53,6 +56,8 @@ export interface BookingRecord {
   quoteId: string | null;
   bookingStatus: string;
   canonicalState: string;
+  awaitingPaymentAfterAccept?: boolean;
+  flowMode?: 'PAY_FIRST' | 'ACCEPT_FIRST';
   payoutEligibilityStatus: string;
   subtotalAmountMinor: number;
   platformFeeMinor: number;
@@ -62,6 +67,9 @@ export interface BookingRecord {
   paymentConfirmedAt: string | null;
   talentResponseDeadlineAt: string | null;
   scheduledAt?: string | null;
+  requestedDate?: string | null;
+  requestedSlotStart?: string | null;
+  requestedSlotEnd?: string | null;
   talentRespondedAt: string | null;
   completedAt: string | null;
   cancelledAt: string | null;
@@ -85,6 +93,19 @@ export interface CreateShoutoutBookingInput {
   recipientName: string;
   occasion: string;
   messageContext: string;
+  requestedDate?: string;
+  requestedSlotStart?: string;
+  requestedSlotEnd?: string;
+}
+
+export async function getBookingFlowConfig(): Promise<{
+  bookingFlowMode: 'PAY_FIRST' | 'ACCEPT_FIRST';
+}> {
+  const res = await apiClient.get<{ bookingFlowMode: 'PAY_FIRST' | 'ACCEPT_FIRST' }>(
+    '/api/v1/discovery/booking-config',
+    { skipAuth: true },
+  );
+  return res.data;
 }
 
 export async function listDiscoveryTalents(params?: {
@@ -137,6 +158,9 @@ export async function createShoutoutBooking(
       customerProfileId: input.customerProfileId,
       talentProfileId: input.talentProfileId,
       serviceCode: 'personal_video_shoutout',
+      ...(input.requestedDate ? { requestedDate: input.requestedDate } : {}),
+      ...(input.requestedSlotStart ? { requestedSlotStart: input.requestedSlotStart } : {}),
+      ...(input.requestedSlotEnd ? { requestedSlotEnd: input.requestedSlotEnd } : {}),
       shoutoutDetails: {
         recipientName: input.recipientName,
         occasion: input.occasion,

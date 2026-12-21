@@ -52,6 +52,15 @@ const envSchema = z
 
     RESEND_API_KEY: z.string().optional().default(''),
     RESEND_FROM_EMAIL: z.string().trim().min(1).default('onboarding@resend.dev'),
+
+    BOOKING_FLOW_MODE: z.enum(['PAY_FIRST', 'ACCEPT_FIRST']).default('PAY_FIRST'),
+
+    STORAGE_PROVIDER: z.enum(['local', 'dbbyte']).default('local'),
+    DBBYTE_ENDPOINT: z.string().trim().default('https://s3.dbbyte.com'),
+    DBBYTE_REGION: z.string().trim().default('auto'),
+    DBBYTE_ACCESS_KEY_ID: z.string().optional().default(''),
+    DBBYTE_SECRET_ACCESS_KEY: z.string().optional().default(''),
+    DBBYTE_BUCKET: z.string().optional().default(''),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'test' && (!data.TEST_DATABASE_URL || data.TEST_DATABASE_URL.trim() === '')) {

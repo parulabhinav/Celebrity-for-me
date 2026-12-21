@@ -4,29 +4,32 @@ import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient, ApiClientError } from '@cfm/api/apiClient';
+import { apiClient, ApiClientError, getStoredTokens } from '@cfm/api/apiClient';
 import { useAuth } from '@cfm/api/AuthContext';
 import { GlassCard } from '@cfm/ui/GlassCard';
+import { InitialsAvatar, InitialsCover } from '@cfm/ui/InitialsAvatar';
 import { useWishlist } from '@cfm/api/wishlist';
 import {
   createShoutoutBooking,
   ensureCustomerProfile,
   getBookingById,
+  getBookingFlowConfig,
   initiatePayment,
   triggerMockPaymentCapturedWebhook,
 } from '@cfm/api/bookings';
+import { getPublicTalentAvailability } from '@cfm/api/portal';
+import {
+  buildMonthGrid,
+  formatDurationLabel,
+  getNextWeekWindow,
+  isDateWithinNextWeek,
+} from '@cfm/api/availabilityCalendar';
 import {
   formatInr,
   MAHESH_BABU_MOCK,
   mapApiProfileToTalentView,
   type PublicTalentApiResponse,
 } from '@cfm/api/mockTalents';
-
-const AVAILABLE_DATES = [
-  'Friday, November 14, 2025',
-  'Saturday, November 15, 2025',
-  'Sunday, November 16, 2025',
-];
 
 const PURPOSE_OPTIONS = [
   {
@@ -100,24 +103,103 @@ export function TalentBookingView({ slug }: { slug: string }) {
     return null;
   }, [queryResult, slug]);
 
-  const [portraitFailed, setPortraitFailed] = useState(false);
   const [purpose, setPurpose] = useState<string>('wish');
-  const [dateIndex, setDateIndex] = useState<number>(0);
-  const [selectedSlot, setSelectedSlot] = useState<string>('18:30');
+  const nextWeekDefault = useMemo(() => getNextWeekWindow(), []);
+  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(() => {
+    const [y, m] = nextWeekDefault.weekStartDate.split('-').map(Number);
+    return { year: y!, month: (m ?? 1) - 1 };
+  });
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(nextWeekDefault.weekStartDate);
+  const [selectedSlotRange, setSelectedSlotRange] = useState<{
+    start: string;
+    end: string;
+  } | null>(null);
   const [recipientName, setRecipientName] = useState<string>('Srinivas Rao');
   const [directives, setDirectives] = useState<string>(DEFAULT_DIRECTIVES);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [bookingProgress, setBookingProgress] = useState<string | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
+  const [authToast, setAuthToast] = useState<string | null>(null);
   const [dispatchedBooking, setDispatchedBooking] = useState<{
     id: string;
     bookingReference: string;
     amountFormatted: string;
     status: string;
+    isAcceptFirst?: boolean;
     isMockPreview?: boolean;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const { data: bookingConfig } = useQuery({
+    queryKey: ['booking-flow-config'],
+    queryFn: getBookingFlowConfig,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const isAcceptFirst = bookingConfig?.bookingFlowMode === 'ACCEPT_FIRST';
+
+  const { data: availabilityData, isLoading: loadingAvailability } = useQuery({
+    queryKey: ['public-talent-availability', talent?.id],
+    queryFn: () => getPublicTalentAvailability(talent!.id),
+    enabled: Boolean(talent && !talent.isFallbackMock),
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const nextWeekWindow = availabilityData?.nextWeekWindow ?? nextWeekDefault;
+
+  const monthCells = useMemo(
+    () => buildMonthGrid(calendarMonth.year, calendarMonth.month),
+    [calendarMonth.year, calendarMonth.month],
+  );
+
+  const nextWeekDates = useMemo(() => availabilityData?.dates ?? [], [availabilityData?.dates]);
+
+  const dateAvailabilityMap = useMemo(() => {
+    const map = new Map<string, (typeof nextWeekDates)[number]>();
+    for (const d of nextWeekDates) {
+      map.set(d.dateIso, d);
+    }
+    return map;
+  }, [nextWeekDates]);
+
+  const firstBookableDate = useMemo(
+    () => nextWeekDates.find((d) => d.slots.length > 0 && !d.isBlocked) ?? null,
+    [nextWeekDates],
+  );
+
+  const activeDateIso = useMemo(() => {
+    const current = dateAvailabilityMap.get(selectedDateIso);
+    if (current && current.slots.length > 0) return current.dateIso;
+    if (firstBookableDate) return firstBookableDate.dateIso;
+    return selectedDateIso;
+  }, [dateAvailabilityMap, firstBookableDate, selectedDateIso]);
+
+  const selectedDateEntry = dateAvailabilityMap.get(activeDateIso);
+  const realSlotsForSelectedDate = useMemo(
+    () => selectedDateEntry?.slots ?? [],
+    [selectedDateEntry?.slots],
+  );
+
+  const activeSlot = useMemo(() => {
+    if (realSlotsForSelectedDate.length === 0) return null;
+    if (selectedSlotRange) {
+      const match = realSlotsForSelectedDate.find(
+        (s) =>
+          s.startTimeLocal === selectedSlotRange.start &&
+          s.endTimeLocal === selectedSlotRange.end,
+      );
+      if (match) return match;
+    }
+    return realSlotsForSelectedDate[0] ?? null;
+  }, [realSlotsForSelectedDate, selectedSlotRange]);
+
+  const hasAnyPublishedNextWeekSlots = useMemo(
+    () => Boolean(availabilityData?.published && nextWeekDates.some((d) => d.slots.length > 0)),
+    [availabilityData?.published, nextWeekDates],
+  );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -129,9 +211,14 @@ export function TalentBookingView({ slug }: { slug: string }) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookingError(null);
+    setAuthToast(null);
 
-    if (!isAuthenticated) {
-      router.push(`/login?next=${encodeURIComponent(`/talent/${slug}`)}`);
+    const { accessToken } = getStoredTokens();
+    if (!isAuthenticated || !accessToken) {
+      setAuthToast('Please sign in to book.');
+      setTimeout(() => {
+        router.push(`/login?next=${encodeURIComponent(`/talent/${slug}`)}&reason=signin_required`);
+      }, 650);
       return;
     }
 
@@ -158,15 +245,40 @@ export function TalentBookingView({ slug }: { slug: string }) {
       const selectedPurpose =
         PURPOSE_OPTIONS.find((opt) => opt.value === purpose)?.occasion ?? 'Special Occasion';
 
+      if (!activeSlot) {
+        setBookingProgress(null);
+        setBookingError('Please select a valid published next-week date and slot before booking.');
+        return;
+      }
+
       const created = await createShoutoutBooking({
         customerProfileId,
         talentProfileId: talent.id,
         recipientName: recipientName.trim() || 'Patron VIP',
         occasion: selectedPurpose,
-        messageContext: directives.trim() || 'Personalized VIP greeting.',
+        requestedDate: activeSlot.dateIso,
+        requestedSlotStart: activeSlot.startTimeLocal,
+        requestedSlotEnd: activeSlot.endTimeLocal,
+        messageContext: `${directives.trim() || 'Personalized VIP greeting.'} [Booked Slot: ${activeSlot.dateIso} ${activeSlot.startTimeLocal}-${activeSlot.endTimeLocal}]`,
       });
 
       const amountFormatted = formatInr(Math.round(created.totalAmountMinor / 100));
+
+      if (created.bookingStatus === 'awaiting_talent_response' || isAcceptFirst) {
+        setDispatchedBooking({
+          id: created.id,
+          bookingReference: created.bookingReference,
+          amountFormatted,
+          status: created.bookingStatus,
+          isAcceptFirst: true,
+        });
+        await queryClient.invalidateQueries({ queryKey: ['my-bookings'] });
+        setBookingProgress(null);
+        setTimeout(() => {
+          router.push(`/booking/${created.id}`);
+        }, 900);
+        return;
+      }
 
       setDispatchedBooking({
         id: created.id,
@@ -210,6 +322,13 @@ export function TalentBookingView({ slug }: { slug: string }) {
       router.push(`/booking/${created.id}`);
     } catch (err) {
       setBookingProgress(null);
+      if (err instanceof ApiClientError && err.status === 401) {
+        setAuthToast('Please sign in to book.');
+        setTimeout(() => {
+          router.push(`/login?next=${encodeURIComponent(`/talent/${slug}`)}&reason=signin_required`);
+        }, 650);
+        return;
+      }
       if (err instanceof ApiClientError) {
         setBookingError(`${err.message} (${err.code})`);
       } else if (err instanceof Error) {
@@ -339,25 +458,15 @@ export function TalentBookingView({ slug }: { slug: string }) {
               className="rounded-[1rem] bg-surface-container-lowest/80 shadow-xl p-space-lg"
             >
               {/* Hero Portrait Container with Soft Fade Scrim */}
-              <div className="relative w-full h-[360px] rounded-[0.75rem] overflow-hidden mb-space-md shadow-md bg-gradient-to-br from-primary-container to-secondary">
-                {talent.portraitUrl && !portraitFailed ? (
-                  <img
-                    alt={`${talent.displayName} studio portrait`}
-                    className="w-full h-full object-cover object-top hover:scale-105 transition-transform duration-700"
-                    src={talent.portraitUrl}
-                    onError={() => setPortraitFailed(true)}
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary via-primary-container to-secondary/80 text-white">
-                    <span className="font-display-hero text-6xl font-bold tracking-tight opacity-90">
-                      {talent.displayName
-                        .split(' ')
-                        .map((n) => n[0])
-                        .join('')}
-                    </span>
-                  </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest via-transparent to-transparent opacity-90" />
+              <div className="relative w-full h-[360px] rounded-[0.75rem] overflow-hidden mb-space-md shadow-md">
+                <InitialsCover
+                  name={talent.displayName}
+                  imageUrl={talent.coverImageUrl || talent.portraitUrl}
+                  className="w-full h-[360px]"
+                  imgClassName="hover:scale-105 transition-transform duration-700"
+                  initialsClassName="text-6xl"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest via-transparent to-transparent opacity-90 pointer-events-none" />
 
                 <div className="absolute top-space-sm left-space-sm right-space-sm flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/85 backdrop-blur-md text-white font-label-caps text-label-caps tracking-widest uppercase font-bold shadow-md">
@@ -376,13 +485,21 @@ export function TalentBookingView({ slug }: { slug: string }) {
                   )}
                 </div>
 
-                <div className="absolute bottom-space-xs left-space-sm right-space-sm">
-                  <span className="font-label-caps text-label-caps uppercase tracking-widest text-secondary font-bold">
-                    {talent.dynastyTag}
-                  </span>
-                  <h1 className="font-display-hero text-headline-lg text-primary tracking-tight font-bold drop-shadow-sm">
-                    {talent.displayName}
-                  </h1>
+                <div className="absolute bottom-space-xs left-space-sm right-space-sm flex items-end gap-3">
+                  <InitialsAvatar
+                    name={talent.displayName}
+                    imageUrl={talent.portraitUrl}
+                    size="lg"
+                    className="shrink-0"
+                  />
+                  <div>
+                    <span className="font-label-caps text-label-caps uppercase tracking-widest text-secondary font-bold">
+                      {talent.dynastyTag}
+                    </span>
+                    <h1 className="font-display-hero text-headline-lg text-primary tracking-tight font-bold drop-shadow-sm">
+                      {talent.displayName}
+                    </h1>
+                  </div>
                 </div>
               </div>
 
@@ -394,10 +511,10 @@ export function TalentBookingView({ slug }: { slug: string }) {
               <div className="grid grid-cols-3 gap-space-xs mb-space-lg">
                 <div className="flex flex-col items-center justify-center p-space-sm rounded-[0.75rem] bg-surface-container-low/70 text-center shadow-sm">
                   <span className="font-headline-sm text-headline-sm text-primary font-bold">
-                    {talent.completedCalls}
+                    {talent.isFallbackMock ? talent.completedCalls : talent.completedBookingsCount}
                   </span>
                   <span className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider">
-                    Completed Calls
+                    Sessions / Events
                   </span>
                 </div>
                 <div className="flex flex-col items-center justify-center p-space-sm rounded-[0.75rem] bg-surface-container-low/70 text-center shadow-sm">
@@ -492,6 +609,57 @@ export function TalentBookingView({ slug }: { slug: string }) {
               <span className="font-label-caps text-label-caps text-secondary font-bold uppercase text-right">
                 Escrow Locked
               </span>
+            </GlassCard>
+
+            {/* Past Events & Portfolio Gallery */}
+            <GlassCard
+              surface="1"
+              className="rounded-[1rem] bg-surface-container-lowest/80 p-space-lg shadow-md space-y-space-sm"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="font-label-caps text-label-caps uppercase tracking-widest text-secondary font-bold block">
+                    Verified Showcase
+                  </span>
+                  <h3 className="font-headline-sm text-headline-sm text-primary font-bold">
+                    Past Events &amp; Portfolio
+                  </h3>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed font-label-caps text-[10px] font-bold">
+                  {talent.isFallbackMock ? talent.completedCalls : talent.completedBookingsCount} Completed
+                </span>
+              </div>
+
+              {talent.portfolioItems.length === 0 ? (
+                <p className="font-body-sm text-xs text-on-surface-variant">
+                  No past event photos published yet. Check back after upcoming sanctioned appearances.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {talent.portfolioItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-[0.75rem] overflow-hidden border border-outline-variant/20 bg-surface-container-low/70"
+                    >
+                      <InitialsCover
+                        name={item.title || talent.displayName}
+                        imageUrl={item.imageUrl}
+                        className="h-32 w-full"
+                        initialsClassName="text-2xl"
+                      />
+                      <div className="p-2.5 space-y-0.5">
+                        <p className="font-label-md text-xs font-bold text-on-surface line-clamp-1">
+                          {item.title || 'Verified Appearance'}
+                        </p>
+                        <p className="text-[11px] text-on-surface-variant line-clamp-1">
+                          {[item.eventType, item.location, item.eventDate].filter(Boolean).join(' • ') ||
+                            'Official Showcase'}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </GlassCard>
           </div>
 
@@ -591,108 +759,235 @@ export function TalentBookingView({ slug }: { slug: string }) {
                   </div>
                 </div>
 
-                {/* STEP 2: Date & Slot Selection */}
+                {/* STEP 2: Real Published Next-Week Calendar & Slot Selection */}
                 <div className="flex flex-col gap-space-xs">
                   <div className="flex items-center justify-between">
                     <label className="font-label-md text-label-md text-on-surface font-bold flex items-center gap-1.5">
                       <span className="w-5 h-5 rounded-full bg-secondary/15 text-secondary flex items-center justify-center font-label-caps text-label-caps">
                         2
                       </span>
-                      Select Date &amp; Broadcast Window (IST)
+                      Select Next-Week Date &amp; Availability Slot
                     </label>
                     <span className="font-label-caps text-label-caps text-primary font-bold">
-                      15-Min Precision Slots
+                      Next Week ({nextWeekWindow.label})
                     </span>
                   </div>
 
-                  <div className="p-space-sm rounded-[0.75rem] bg-surface-container-low/80 flex items-center justify-between gap-space-sm shadow-inner">
-                    <div className="flex items-center gap-space-sm">
-                      <div className="w-9 h-9 rounded-[0.5rem] bg-surface-container-lowest flex items-center justify-center text-primary shadow-sm">
-                        <span className="material-symbols-outlined text-xl">event_available</span>
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="font-label-md text-label-md text-primary font-bold">
-                          {AVAILABLE_DATES[dateIndex]}
-                        </span>
-                        <span className="font-body-sm text-body-sm text-secondary font-semibold">
-                          5 Exclusive Slots Available Tonight
-                        </span>
-                      </div>
+                  {loadingAvailability ? (
+                    <div className="p-4 rounded-[0.75rem] bg-surface-container-low text-xs text-on-surface-variant">
+                      Checking live calendar &amp; blackout schedule...
                     </div>
-                    <button
-                      className="px-3 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container text-on-surface-variant font-label-caps text-label-caps uppercase font-bold shadow-sm transition-colors"
-                      type="button"
-                      onClick={() => setDateIndex((prev) => (prev + 1) % AVAILABLE_DATES.length)}
-                    >
-                      Change Date
-                    </button>
-                  </div>
+                  ) : talent.isFallbackMock ? (
+                    <div className="p-4 rounded-[0.75rem] bg-surface-container-low text-xs text-on-surface-variant">
+                      Next week&apos;s availability has not been published yet.
+                    </div>
+                  ) : !hasAnyPublishedNextWeekSlots ? (
+                    <div className="p-4 rounded-[0.75rem] bg-secondary-fixed/40 border border-secondary/30 text-sm font-medium text-on-secondary-fixed">
+                      Next week&apos;s availability has not been published yet.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Next-Week Monday-Sunday Quick Picker */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-1.5">
+                        {nextWeekDates.map((dayEntry) => {
+                          const hasOpen = dayEntry.slots.length > 0 && !dayEntry.isBlocked;
+                          const isSelected = activeDateIso === dayEntry.dateIso;
+                          const dt = new Date(`${dayEntry.dateIso}T12:00:00Z`);
+                          const dayShort = dt.toLocaleDateString('en-US', {
+                            timeZone: 'UTC',
+                            weekday: 'short',
+                          });
+                          const dayNum = dt.toLocaleDateString('en-US', {
+                            timeZone: 'UTC',
+                            day: '2-digit',
+                            month: 'short',
+                          });
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                    {talent.slots.map((slot) => {
-                      if (slot.status === 'reserved') {
-                        return (
-                          <div
-                            key={slot.time24}
-                            className="p-2.5 rounded-[0.5rem] bg-surface-container/50 opacity-50 cursor-not-allowed text-center"
-                          >
-                            <div className="font-label-md text-label-md line-through text-on-surface-variant font-bold">
-                              {slot.label}
-                            </div>
-                            <span className="font-label-caps text-label-caps text-error font-bold">
-                              {slot.statusLabel}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      const isSelected = selectedSlot === slot.time24;
-
-                      return (
-                        <label key={slot.time24} className="cursor-pointer">
-                          <input
-                            checked={isSelected}
-                            className="sr-only"
-                            name="time_slot"
-                            type="radio"
-                            value={slot.time24}
-                            onChange={() => setSelectedSlot(slot.time24)}
-                          />
-                          <div
-                            className={`p-2.5 rounded-[0.5rem] transition-all text-center shadow-sm ${
-                              isSelected
-                                ? 'bg-primary-container text-white shadow-md'
-                                : 'bg-surface-container-low text-on-surface hover:bg-surface-container'
-                            }`}
-                          >
-                            <div className="flex items-center justify-center gap-1 font-label-md text-label-md font-bold">
-                              <span>{slot.label}</span>
-                              {isSelected && (
-                                <span className="material-symbols-outlined text-[14px] text-secondary-fixed">
-                                  check_circle
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`font-label-caps text-label-caps font-bold ${
-                                isSelected
-                                  ? slot.status === 'optimal'
-                                    ? 'text-secondary-fixed'
-                                    : 'text-on-primary-container'
-                                  : slot.status === 'optimal'
-                                    ? 'text-secondary-container'
-                                    : slot.status === 'last_call'
-                                      ? 'text-secondary'
-                                      : 'text-secondary-fixed-dim'
+                          return (
+                            <button
+                              key={dayEntry.dateIso}
+                              type="button"
+                              disabled={!hasOpen}
+                              title={
+                                hasOpen
+                                  ? `${dayEntry.slots.length} open slot(s)`
+                                  : dayEntry.reason || 'No availability on this date'
+                              }
+                              onClick={() => {
+                                setSelectedDateIso(dayEntry.dateIso);
+                                if (dayEntry.slots[0]) {
+                                  setSelectedSlotRange({
+                                    start: dayEntry.slots[0].startTimeLocal,
+                                    end: dayEntry.slots[0].endTimeLocal,
+                                  });
+                                }
+                              }}
+                              className={`p-2 rounded-[0.65rem] border text-left transition-all ${
+                                !hasOpen
+                                  ? 'bg-surface-container/40 border-outline-variant/20 text-on-surface-variant/50 cursor-not-allowed'
+                                  : isSelected
+                                    ? 'bg-primary text-white border-primary shadow-md'
+                                    : 'bg-primary-fixed/50 border-primary/25 text-primary hover:bg-primary-fixed'
                               }`}
                             >
-                              {slot.statusLabel}
-                            </span>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
+                              <span className="block text-[10px] font-bold uppercase opacity-80">
+                                {dayShort}
+                              </span>
+                              <span className="block text-xs font-bold">{dayNum}</span>
+                              <span className="block text-[9px] font-bold mt-1 truncate">
+                                {dayEntry.isBlocked
+                                  ? 'Blocked'
+                                  : hasOpen
+                                    ? `${dayEntry.slots.length} open`
+                                    : 'No availability'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Month Calendar View (Past dates, today & non-published dates disabled) */}
+                      <div className="p-3 rounded-[0.75rem] bg-surface-container-low/80 space-y-2 shadow-inner">
+                        <div className="flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCalendarMonth((prev) =>
+                                prev.month === 0
+                                  ? { year: prev.year - 1, month: 11 }
+                                  : { year: prev.year, month: prev.month - 1 },
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-full bg-surface-container-lowest text-xs font-bold text-primary shadow-sm"
+                          >
+                            ←
+                          </button>
+                          <span className="font-label-md text-sm font-bold text-primary">
+                            {new Date(calendarMonth.year, calendarMonth.month, 1).toLocaleDateString(
+                              'en-IN',
+                              { month: 'long', year: 'numeric' },
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCalendarMonth((prev) =>
+                                prev.month === 11
+                                  ? { year: prev.year + 1, month: 0 }
+                                  : { year: prev.year, month: prev.month + 1 },
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-full bg-surface-container-lowest text-xs font-bold text-primary shadow-sm"
+                          >
+                            →
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-on-surface-variant">
+                          {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
+                            <div key={d}>{d}</div>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {monthCells.map((cell, idx) => {
+                            if (!cell) return <div key={`blank-${idx}`} />;
+                            const entry = dateAvailabilityMap.get(cell);
+                            const inWindow = isDateWithinNextWeek(cell, nextWeekWindow);
+                            const isOpen = Boolean(inWindow && entry && !entry.isBlocked && entry.slots.length > 0);
+                            const isSelected = cell === activeDateIso && isOpen;
+
+                            return (
+                              <button
+                                key={cell}
+                                type="button"
+                                disabled={!isOpen}
+                                title={
+                                  !inWindow
+                                    ? 'Bookings only open for published next-week dates'
+                                    : entry?.isBlocked || !entry?.slots.length
+                                      ? 'No availability on this date'
+                                      : `${entry.slots.length} slot(s) available`
+                                }
+                                onClick={() => {
+                                  if (!isOpen || !entry) return;
+                                  setSelectedDateIso(cell);
+                                  if (entry.slots[0]) {
+                                    setSelectedSlotRange({
+                                      start: entry.slots[0].startTimeLocal,
+                                      end: entry.slots[0].endTimeLocal,
+                                    });
+                                  }
+                                }}
+                                className={`py-1.5 rounded-[0.45rem] text-xs font-semibold relative transition-all ${
+                                  !isOpen
+                                    ? 'bg-surface-container/40 text-on-surface-variant/40 cursor-not-allowed'
+                                    : isSelected
+                                      ? 'bg-primary text-white shadow-sm'
+                                      : 'bg-primary-fixed/60 text-primary hover:bg-primary-fixed'
+                                }`}
+                              >
+                                {Number(cell.slice(-2))}
+                                {isOpen && !isSelected && (
+                                  <span className="block w-1.5 h-1.5 rounded-full bg-secondary mx-auto mt-0.5" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {realSlotsForSelectedDate.length > 0 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          {realSlotsForSelectedDate.map((slot) => {
+                            const isSelected =
+                              activeSlot?.startTimeLocal === slot.startTimeLocal &&
+                              activeSlot?.endTimeLocal === slot.endTimeLocal;
+                            return (
+                              <label key={`${slot.ruleId}-${slot.startTimeLocal}`} className="cursor-pointer">
+                                <input
+                                  checked={isSelected}
+                                  className="sr-only"
+                                  name="time_slot"
+                                  type="radio"
+                                  value={`${slot.startTimeLocal}-${slot.endTimeLocal}`}
+                                  onChange={() =>
+                                    setSelectedSlotRange({
+                                      start: slot.startTimeLocal,
+                                      end: slot.endTimeLocal,
+                                    })
+                                  }
+                                />
+                                <div
+                                  className={`p-2.5 rounded-[0.5rem] transition-all text-left shadow-sm border ${
+                                    isSelected
+                                      ? 'bg-primary-container text-white border-primary shadow-md'
+                                      : 'bg-surface-container-low text-on-surface border-transparent hover:bg-surface-container'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-label-md text-xs font-bold">
+                                      {slot.label}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[10px] font-bold uppercase">
+                                      {slot.appearanceType} · {formatDurationLabel(slot.durationMinutes)}
+                                    </span>
+                                  </div>
+                                  {slot.location && (
+                                    <p className="text-[11px] opacity-85 mt-1 truncate">
+                                      Location: {slot.location}
+                                    </p>
+                                  )}
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="p-3 rounded-[0.5rem] bg-error-container/40 text-xs font-semibold text-on-error-container">
+                          No availability on this date
+                        </p>
+                      )}
+                    </>
+                  )}
                 </div>
 
                 {/* STEP 3: Personalized Directives & Recipient */}
@@ -844,8 +1139,11 @@ export function TalentBookingView({ slug }: { slug: string }) {
                 {/* Primary Action Button */}
                 <div className="flex flex-col gap-space-xs">
                   <button
-                    disabled={Boolean(bookingProgress)}
-                    className="w-full py-4 px-6 rounded-full bg-gradient-to-r from-primary-container via-primary to-primary-container text-white font-label-lg text-label-lg font-bold shadow-xl hover:shadow-2xl hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-space-sm disabled:opacity-65"
+                    disabled={
+                      Boolean(bookingProgress) ||
+                      (!talent.isFallbackMock && (!hasAnyPublishedNextWeekSlots || !activeSlot))
+                    }
+                    className="w-full py-4 px-6 rounded-full bg-gradient-to-r from-primary-container via-primary to-primary-container text-white font-label-lg text-label-lg font-bold shadow-xl hover:shadow-2xl hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-space-sm disabled:opacity-55 disabled:cursor-not-allowed"
                     type="submit"
                   >
                     <span className="material-symbols-outlined text-2xl text-secondary-fixed">
@@ -854,9 +1152,11 @@ export function TalentBookingView({ slug }: { slug: string }) {
                     <span>
                       {bookingProgress
                         ? bookingProgress
-                        : isAuthenticated
-                          ? 'Submit Booking Request & Pay Mock Escrow'
-                          : 'Sign In & Submit Booking Request'}
+                        : !isAuthenticated
+                          ? 'Sign In & Submit Booking Request'
+                          : isAcceptFirst
+                            ? 'Send Booking Request (Pay After Acceptance)'
+                            : 'Submit Booking Request & Pay Mock Escrow'}
                     </span>
                     <span className="material-symbols-outlined text-xl">arrow_forward</span>
                   </button>
@@ -888,6 +1188,17 @@ export function TalentBookingView({ slug }: { slug: string }) {
           </div>
         </div>
 
+        {authToast && (
+          <GlassCard
+            surface="2"
+            role="alert"
+            className="fixed bottom-8 left-8 max-w-sm rounded-[1rem] bg-error-container text-on-error-container p-space-md shadow-2xl z-50 flex items-center gap-2.5 font-label-md text-sm font-bold"
+          >
+            <span className="material-symbols-outlined text-lg">lock</span>
+            <span>{authToast}</span>
+          </GlassCard>
+        )}
+
         {/* Booking Confirmation Toast / Floating Feedback Drawer */}
         {dispatchedBooking && (
           <GlassCard
@@ -905,7 +1216,9 @@ export function TalentBookingView({ slug }: { slug: string }) {
                   Booking Dispatched • {dispatchedBooking.bookingReference}
                 </span>
                 <h4 className="font-headline-sm text-headline-sm text-primary font-bold">
-                  Hold Placed: {dispatchedBooking.amountFormatted} INR
+                  {dispatchedBooking.isAcceptFirst
+                    ? 'Request Sent'
+                    : `Hold Placed: ${dispatchedBooking.amountFormatted} INR`}
                 </h4>
                 <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
                   {dispatchedBooking.isMockPreview ? (
@@ -919,6 +1232,8 @@ export function TalentBookingView({ slug }: { slug: string }) {
                       </Link>{' '}
                       to persist a live booking in PostgreSQL.
                     </>
+                  ) : dispatchedBooking.isAcceptFirst ? (
+                    <>Request sent. Wait for celebrity acceptance before payment.</>
                   ) : (
                     <>
                       Current state:{' '}

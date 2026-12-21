@@ -87,14 +87,16 @@ export default function PortalDashboardPage() {
 
   const stats = useMemo(() => {
     const profileIds = new Set(profiles.map((p) => p.id));
-    const talentBookings =
+    const matched =
       profileIds.size > 0
         ? bookings.filter((b) => profileIds.has(b.talentProfileId))
         : bookings;
+    const talentBookings = matched.length > 0 ? matched : bookings;
 
     const pending = talentBookings.filter(
       (b) => b.bookingStatus === 'awaiting_talent_response',
     );
+    const awaitingPayment = talentBookings.filter((b) => b.bookingStatus === 'pending_payment');
     const accepted = talentBookings.filter((b) => b.bookingStatus === 'accepted');
     const inProgress = talentBookings.filter((b) =>
       ['in_progress', 'revision_requested'].includes(b.bookingStatus),
@@ -126,6 +128,7 @@ export default function PortalDashboardPage() {
     return {
       talentBookings,
       pending,
+      awaitingPayment,
       accepted,
       inProgress,
       delivered,
@@ -238,14 +241,15 @@ export default function PortalDashboardPage() {
         </GlassCard>
       </div>
 
-      {/* 5-Status Booking Breakdown */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      {/* 6-Status Booking Breakdown */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: 'Pending (24h)', count: stats.pending.length, href: '/bookings', highlight: stats.pending.length > 0 },
-          { label: 'Accepted', count: stats.accepted.length, href: '/bookings', highlight: false },
-          { label: 'In Progress', count: stats.inProgress.length, href: '/bookings', highlight: false },
-          { label: 'Delivered', count: stats.delivered.length, href: '/bookings', highlight: false },
-          { label: 'Completed', count: stats.completed.length, href: '/bookings', highlight: false },
+          { label: 'Pending (24h)', count: stats.pending.length, href: '/bookings?tab=pending', highlight: stats.pending.length > 0 },
+          { label: 'Awaiting Payment', count: stats.awaitingPayment.length, href: '/bookings?tab=awaiting_payment', highlight: false },
+          { label: 'Accepted', count: stats.accepted.length, href: '/bookings?tab=accepted', highlight: false },
+          { label: 'In Progress', count: stats.inProgress.length, href: '/bookings?tab=in_progress', highlight: false },
+          { label: 'Delivered', count: stats.delivered.length, href: '/bookings?tab=delivered', highlight: false },
+          { label: 'Completed', count: stats.completed.length, href: '/bookings?tab=completed', highlight: false },
         ].map((item) => (
           <Link key={item.label} href={item.href}>
             <GlassCard

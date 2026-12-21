@@ -242,6 +242,11 @@ export async function updatePlatformConfig(
     if (!parsed.success) {
       throw new ValidationError('talent_response_ttl_hours must be an integer between 1 and 168');
     }
+  } else if (key === 'talent_response_deadline_hours') {
+    const parsed = z.number().int().min(24).max(48).safeParse(value);
+    if (!parsed.success) {
+      throw new ValidationError('talent_response_deadline_hours must be an integer between 24 and 48');
+    }
   } else if (key === 'default_currency') {
     const parsed = z.string().length(3).safeParse(value);
     if (!parsed.success) {

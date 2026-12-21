@@ -47,6 +47,20 @@ services:
         sync: false # Resend API key (re_...) for transactional email OTP delivery
       - key: RESEND_FROM_EMAIL
         value: onboarding@resend.dev
+      - key: BOOKING_FLOW_MODE
+        value: ACCEPT_FIRST # PAY_FIRST or ACCEPT_FIRST
+      - key: STORAGE_PROVIDER
+        value: dbbyte # dbbyte or local
+      - key: DBBYTE_ENDPOINT
+        value: https://s3.dbbyte.com
+      - key: DBBYTE_REGION
+        value: us-east-1
+      - key: DBBYTE_BUCKET
+        sync: false # e.g. celebrityforme
+      - key: DBBYTE_ACCESS_KEY_ID
+        sync: false
+      - key: DBBYTE_SECRET_ACCESS_KEY
+        sync: false
 
   - type: worker
     name: celebrityforme-worker
@@ -76,3 +90,5 @@ services:
         sync: false
       - key: PAYMENT_PROVIDER_MODE
         value: mock
+      - key: BOOKING_FLOW_MODE
+        value: ACCEPT_FIRST

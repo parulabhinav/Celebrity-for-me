@@ -7,13 +7,49 @@ import {
   NotFoundError,
   ValidationError,
 } from '../../shared/errors/index.js';
+import { logger } from '../../shared/logger/index.js';
 import { hashIp } from '../../shared/security/crypto.js';
+import {
+  DbbyteStorageProvider,
+  assertDbbyteLimits,
+  buildMediaStorageKey,
+  isDbbyteConfigured,
+} from './dbbyteStorageProvider.js';
 import { LocalStorageProvider } from './localStorageProvider.js';
 import type { StorageProvider } from './storageProvider.port.js';
 
-const PUBLIC_PURPOSES = new Set(['profile_avatar', 'profile_cover', 'portfolio']);
+const localFallbackProvider = new LocalStorageProvider();
+let cachedDbbyteProvider: { cacheKey: string; instance: DbbyteStorageProvider } | null = null;
 
-export const storageProvider: StorageProvider = new LocalStorageProvider();
+export function getActiveStorageProvider(): StorageProvider {
+  const mode = (process.env.STORAGE_PROVIDER ?? 'local').trim().toLowerCase();
+  if (mode === 'dbbyte' && process.env.NODE_ENV !== 'test') {
+    if (!isDbbyteConfigured()) {
+      logger.warn(
+        'STORAGE_PROVIDER=dbbyte but DBBYTE_ACCESS_KEY_ID / DBBYTE_SECRET_ACCESS_KEY / DBBYTE_BUCKET missing — falling back to LocalStorageProvider.',
+      );
+      return localFallbackProvider;
+    }
+    const cacheKey = `${process.env.DBBYTE_ENDPOINT}|${process.env.DBBYTE_REGION}|${process.env.DBBYTE_ACCESS_KEY_ID}|${process.env.DBBYTE_BUCKET}`;
+    if (!cachedDbbyteProvider || cachedDbbyteProvider.cacheKey !== cacheKey) {
+      cachedDbbyteProvider = {
+        cacheKey,
+        instance: new DbbyteStorageProvider(),
+      };
+    }
+    return cachedDbbyteProvider.instance;
+  }
+  return localFallbackProvider;
+}
+
+function getProviderByName(providerName: string): StorageProvider {
+  if (providerName === 'dbbyte' && isDbbyteConfigured()) {
+    const active = getActiveStorageProvider();
+    if (active.providerName === 'dbbyte') return active;
+    return new DbbyteStorageProvider();
+  }
+  return localFallbackProvider;
+}
 
 export interface MediaAssetRow {
   id: string;
@@ -56,6 +92,33 @@ function mapMediaAsset(row: MediaAssetRow) {
   };
 }
 
+export async function resolvePublicAssetUrl(
+  assetId: string | null | undefined,
+): Promise<string | null> {
+  if (!assetId) return null;
+  const res = await pool.query<MediaAssetRow>(
+    `SELECT * FROM media_assets
+     WHERE id = $1 AND visibility = 'public' AND scan_status = 'clean' AND deleted_at IS NULL`,
+    [assetId],
+  );
+  const media = res.rows[0];
+  if (!media) return null;
+
+  if (media.storage_provider === 'dbbyte' && isDbbyteConfigured()) {
+    try {
+      const signed = await getProviderByName('dbbyte').createDownloadUrl({
+        mediaId: media.id,
+        storageKey: media.storage_key,
+        ttlSeconds: 3600,
+      });
+      return signed.downloadUrl;
+    } catch (err) {
+      logger.warn({ err, mediaId: media.id }, 'Failed to presign DBByte public asset URL');
+    }
+  }
+  return `/api/v1/discovery/media/${media.id}/public`;
+}
+
 export async function initMediaUpload(
   userId: string,
   input: {
@@ -65,10 +128,16 @@ export async function initMediaUpload(
     fileName?: string;
   },
 ) {
+  assertDbbyteLimits(input.mimeType, input.sizeBytes);
+
+  const activeProvider = getActiveStorageProvider();
   const mediaId = randomUUID();
-  const visibility = PUBLIC_PURPOSES.has(input.purpose) ? 'public' : 'private';
-  const ext = input.fileName?.includes('.') ? input.fileName.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10) : '';
-  const storageKey = `${visibility}/${input.purpose}/${userId}/${mediaId}${ext ? `.${ext}` : ''}`;
+  const { visibility, storageKey } = buildMediaStorageKey({
+    purpose: input.purpose,
+    userId,
+    mediaId,
+    fileName: input.fileName,
+  });
 
   const res = await pool.query<MediaAssetRow>(
     `INSERT INTO media_assets (
@@ -79,7 +148,7 @@ export async function initMediaUpload(
     [
       mediaId,
       userId,
-      storageProvider.providerName,
+      activeProvider.providerName,
       storageKey,
       visibility,
       input.purpose,
@@ -88,7 +157,7 @@ export async function initMediaUpload(
     ],
   );
 
-  const uploadTarget = await storageProvider.createUploadTarget({
+  const uploadTarget = await activeProvider.createUploadTarget({
     mediaId,
     storageKey,
     mimeType: input.mimeType,
@@ -98,6 +167,7 @@ export async function initMediaUpload(
   return {
     media: mapMediaAsset(res.rows[0]!),
     uploadTarget,
+    proxyUploadPath: `/api/v1/media/${mediaId}/upload`,
   };
 }
 
@@ -123,15 +193,24 @@ export async function uploadLocalMediaBytes(
       `Uploaded file size (${data.length} bytes) must be between 1 and ${row.size_bytes} bytes`,
     );
   }
+  assertDbbyteLimits(row.mime_type, data.length);
 
-  await storageProvider.writeObject(row.storage_key, data);
+  const provider = getProviderByName(row.storage_provider);
+  await provider.writeObject(row.storage_key, data, row.mime_type);
   const checksum = createHash('sha256').update(data).digest('hex');
   await pool.query(`UPDATE media_assets SET sha256_checksum = $2 WHERE id = $1`, [
     mediaId,
     checksum,
   ]);
 
-  return { uploaded: true, mediaId, bytesWritten: data.length, sha256Checksum: checksum };
+  return {
+    uploaded: true,
+    mediaId,
+    storageProvider: provider.providerName,
+    storageKey: row.storage_key,
+    bytesWritten: data.length,
+    sha256Checksum: checksum,
+  };
 }
 
 export async function completeMediaUpload(
@@ -154,15 +233,16 @@ export async function completeMediaUpload(
       throw new ForbiddenError('Only the uploader can complete this media upload');
     }
 
-    // In local dev mock flow, if client did not PUT bytes directly, write a small placeholder marker
-    if (!(await storageProvider.exists(row.storage_key))) {
-      await storageProvider.writeObject(
+    const provider = getProviderByName(row.storage_provider);
+    if (!(await provider.exists(row.storage_key))) {
+      await provider.writeObject(
         row.storage_key,
         Buffer.from(`mock-media:${row.id}:${row.mime_type}`, 'utf8'),
+        row.mime_type,
       );
     }
 
-    const scanResult = await storageProvider.scanObject(row.storage_key);
+    const scanResult = await provider.scanObject(row.storage_key);
 
     const updatedRes = await client.query<MediaAssetRow>(
       `UPDATE media_assets
@@ -193,7 +273,6 @@ async function assertActorCanAccessMedia(
     return true;
   }
 
-  // Check if user is customer or talent/manager on a booking linked to this deliverable/agreement
   const bookingAccess = await pool.query<{ id: string }>(
     `SELECT b.id
      FROM bookings b
@@ -211,6 +290,25 @@ async function assertActorCanAccessMedia(
   );
 
   return bookingAccess.rows.length > 0;
+}
+
+export async function getPublicMediaStream(mediaId: string): Promise<{
+  mimeType: string;
+  buffer: Buffer;
+}> {
+  assertUuid(mediaId);
+  const res = await pool.query<MediaAssetRow>(
+    `SELECT * FROM media_assets
+     WHERE id = $1 AND visibility = 'public' AND scan_status = 'clean' AND deleted_at IS NULL`,
+    [mediaId],
+  );
+  const media = res.rows[0];
+  if (!media) {
+    throw new NotFoundError('Public media asset not found');
+  }
+  const provider = getProviderByName(media.storage_provider);
+  const buffer = await provider.readObject(media.storage_key);
+  return { mimeType: media.mime_type, buffer };
 }
 
 export async function getMediaDownload(
@@ -254,8 +352,9 @@ export async function getMediaDownload(
     ],
   );
 
+  const provider = getProviderByName(media.storage_provider);
   if (meta.stream) {
-    const buffer = await storageProvider.readObject(media.storage_key);
+    const buffer = await provider.readObject(media.storage_key);
     return {
       mode: 'stream' as const,
       mimeType: media.mime_type,
@@ -263,7 +362,7 @@ export async function getMediaDownload(
     };
   }
 
-  const signed = await storageProvider.createDownloadUrl({
+  const signed = await provider.createDownloadUrl({
     mediaId: media.id,
     storageKey: media.storage_key,
     ttlSeconds: 300,

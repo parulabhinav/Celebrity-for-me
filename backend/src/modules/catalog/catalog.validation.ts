@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const timeLocalRegex = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
 
 function isValidIanaTimezone(tz: string): boolean {
   try {
@@ -46,7 +47,8 @@ export const upsertOfferingSchema = z
 
 export const createAvailabilityRuleSchema = z
   .object({
-    dayOfWeek: z.number().int().min(0).max(6),
+    dayOfWeek: z.number().int().min(0).max(6).optional(),
+    specificDate: z.string().regex(isoDateRegex, 'specificDate must be YYYY-MM-DD').optional(),
     startTimeLocal: z.string().regex(timeLocalRegex, 'startTimeLocal must be HH:MM or HH:MM:SS'),
     endTimeLocal: z.string().regex(timeLocalRegex, 'endTimeLocal must be HH:MM or HH:MM:SS'),
     timezone: z
@@ -55,12 +57,44 @@ export const createAvailabilityRuleSchema = z
       .min(1)
       .max(64)
       .refine(isValidIanaTimezone, 'timezone must be a valid IANA time zone (e.g., Asia/Kolkata)'),
+    slotDurationMinutes: z.number().int().min(10).max(600).optional().default(30),
+    appearanceType: z.enum(['online', 'offline']).optional().default('online'),
+    location: z.string().trim().max(240).optional(),
     isActive: z.boolean().optional().default(true),
+    isPublished: z.boolean().optional().default(true),
   })
   .strict()
-  .refine((data) => data.endTimeLocal > data.startTimeLocal, {
-    message: 'endTimeLocal must be strictly after startTimeLocal',
-    path: ['endTimeLocal'],
+  .superRefine((data, ctx) => {
+    if (data.dayOfWeek === undefined && !data.specificDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['dayOfWeek'],
+        message: 'Either dayOfWeek or specificDate is required',
+      });
+    }
+    if (data.endTimeLocal <= data.startTimeLocal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endTimeLocal'],
+        message: 'endTimeLocal must be strictly after startTimeLocal',
+      });
+    }
+    if (data.appearanceType === 'offline') {
+      if (!data.location || data.location.trim().length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['location'],
+          message: 'location (city or venue) is required for offline appearance slots',
+        });
+      }
+      if (data.slotDurationMinutes < 120 || data.slotDurationMinutes > 300) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['slotDurationMinutes'],
+          message: 'Offline event slots must have duration between 2 and 5 hours (120–300 minutes)',
+        });
+      }
+    }
   });
 
 export const createAvailabilityBlockSchema = z
@@ -74,6 +108,26 @@ export const createAvailabilityBlockSchema = z
     message: 'endAt must be strictly after startAt',
     path: ['endAt'],
   });
+
+export const createPortfolioItemSchema = z
+  .object({
+    mediaAssetId: z.string().uuid('Valid mediaAssetId UUID is required'),
+    title: z.string().trim().min(1, 'Title is required').max(160),
+    description: z.string().trim().max(1000).optional(),
+    eventDate: z.string().regex(isoDateRegex, 'eventDate must be YYYY-MM-DD').optional(),
+    location: z.string().trim().max(160).optional(),
+    eventType: z.string().trim().max(80).optional(),
+  })
+  .strict();
+
+export const publishWeekSchema = z
+  .object({
+    weekStartDate: z.string().regex(isoDateRegex, 'weekStartDate must be YYYY-MM-DD').optional(),
+    rules: z.array(createAvailabilityRuleSchema).optional(),
+  })
+  .strict()
+  .optional()
+  .default({});
 
 export const discoveryQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

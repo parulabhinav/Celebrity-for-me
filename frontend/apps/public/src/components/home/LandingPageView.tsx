@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { GlassCard } from '@cfm/ui/GlassCard';
+import { InitialsAvatar, InitialsCover } from '@cfm/ui/InitialsAvatar';
 import { listDiscoveryTalents } from '@cfm/api/bookings';
 import { MAHESH_BABU_MOCK } from '@cfm/api/mockTalents';
 
@@ -272,14 +273,6 @@ export function LandingPageView() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-space-lg">
             {featuredTalents.slice(0, 6).map((talent, idx) => {
-              const initials = talent.displayName
-                .split(/\s+/)
-                .filter(Boolean)
-                .slice(0, 2)
-                .map((p) => p[0]?.toUpperCase() ?? '')
-                .join('');
-              const isMahesh = talent.slug === 'mahesh-babu';
-
               return (
                 <Link
                   key={talent.id}
@@ -291,34 +284,34 @@ export function LandingPageView() {
                     specularRim
                     className="rounded-[1rem] bg-surface-container-lowest/85 shadow-lg group-hover:shadow-2xl transition-all h-full flex flex-col"
                   >
-                    <div
-                      className={`relative h-52 w-full overflow-hidden bg-gradient-to-br ${
-                        CARD_GRADIENTS[idx % CARD_GRADIENTS.length]
-                      } flex items-center justify-center`}
-                    >
-                      {isMahesh ? (
-                        <img
-                          src={MAHESH_BABU_MOCK.portraitUrl}
-                          alt={talent.displayName}
-                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                        />
-                      ) : (
-                        <span className="font-display-hero text-5xl font-bold text-white/90 group-hover:scale-105 transition-transform duration-500">
-                          {initials}
-                        </span>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-on-surface/85 via-on-surface/20 to-transparent" />
+                    <div className="relative h-52 w-full overflow-hidden">
+                      <InitialsCover
+                        name={talent.displayName}
+                        imageUrl={talent.coverImageUrl ?? talent.profileImageUrl}
+                        index={idx}
+                        className="h-52 w-full"
+                        imgClassName="group-hover:scale-105 transition-transform duration-500"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-on-surface/85 via-on-surface/20 to-transparent pointer-events-none" />
                       <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-surface-container-lowest/90 text-primary font-label-caps text-label-caps font-bold flex items-center gap-1">
                         <span className="material-symbols-outlined text-[13px]">verified</span>
                         VERIFIED
                       </div>
-                      <div className="absolute bottom-3 left-3 right-3 text-white">
-                        <h3 className="font-headline-sm text-headline-sm font-bold">
-                          {talent.displayName}
-                        </h3>
-                        <p className="font-body-sm text-body-sm text-white/85 line-clamp-1">
-                          {talent.headline || 'Verified CelebrityForMe Icon'}
-                        </p>
+                      <div className="absolute bottom-3 left-3 right-3 text-white flex items-center gap-2.5">
+                        <InitialsAvatar
+                          name={talent.displayName}
+                          imageUrl={talent.profileImageUrl}
+                          size="sm"
+                          className="shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="font-headline-sm text-headline-sm font-bold truncate">
+                            {talent.displayName}
+                          </h3>
+                          <p className="font-body-sm text-body-sm text-white/85 line-clamp-1">
+                            {talent.headline || 'Verified CelebrityForMe Icon'}
+                          </p>
+                        </div>
                       </div>
                     </div>
 

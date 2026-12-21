@@ -11,7 +11,7 @@ export function createMediaRouter(): Router {
   router.post('/upload-init', validateBody(uploadInitSchema), controller.uploadInit);
   router.put(
     '/:id/upload',
-    express.raw({ type: '*/*', limit: '25mb' }),
+    express.raw({ type: '*/*', limit: '50mb' }),
     controller.uploadBytes,
   );
   router.post('/:id/complete', validateBody(uploadCompleteSchema), controller.uploadComplete);

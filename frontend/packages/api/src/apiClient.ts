@@ -71,6 +71,10 @@ export class ApiClientError extends Error {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, '') || 'http://localhost:3000';
 
+export function getApiBaseUrl(): string {
+  return API_BASE_URL;
+}
+
 // Per-app token storage namespace so logging into one app never leaks or overrides another
 const APP_STORAGE_KEY = (process.env.NEXT_PUBLIC_APP_KEY || 'default')
   .toLowerCase()

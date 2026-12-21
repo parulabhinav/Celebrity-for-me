@@ -6,3 +6,4 @@ export * from './RoleTopbar';
 export * from './ShellPrimitives';
 export * from './AppProviders';
 export * from './OtpAuthFlows';
+export * from './InitialsAvatar';

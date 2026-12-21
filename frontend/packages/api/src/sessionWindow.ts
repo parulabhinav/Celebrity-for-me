@@ -30,10 +30,14 @@ export function formatDurationCompact(ms: number): string {
 
 export function getBookingScheduledAt(booking: Pick<
   BookingRecord,
-  'scheduledAt' | 'talentResponseDeadlineAt' | 'createdAt'
+  'scheduledAt' | 'requestedDate' | 'requestedSlotStart' | 'talentResponseDeadlineAt' | 'createdAt'
 >): Date {
   if (booking.scheduledAt) {
     return new Date(booking.scheduledAt);
+  }
+  if (booking.requestedDate) {
+    const startTime = booking.requestedSlotStart ? booking.requestedSlotStart.slice(0, 5) : '18:00';
+    return new Date(`${booking.requestedDate}T${startTime}:00+05:30`);
   }
   if (booking.talentResponseDeadlineAt) {
     return new Date(booking.talentResponseDeadlineAt);

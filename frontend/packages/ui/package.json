@@ -13,6 +13,7 @@
     "./RoleTopbar": "./src/RoleTopbar.tsx",
     "./ShellPrimitives": "./src/ShellPrimitives.tsx",
     "./AppProviders": "./src/AppProviders.tsx",
-    "./OtpAuthFlows": "./src/OtpAuthFlows.tsx"
+    "./OtpAuthFlows": "./src/OtpAuthFlows.tsx",
+    "./InitialsAvatar": "./src/InitialsAvatar.tsx"
   }
 }

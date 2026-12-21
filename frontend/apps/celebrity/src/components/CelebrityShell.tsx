@@ -14,6 +14,7 @@ import { MinimalPortalFooter } from '@cfm/ui/ShellPrimitives';
 const CELEBRITY_NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { href: '/profile', label: 'Profile', icon: 'badge' },
+  { href: '/portfolio', label: 'Events & Portfolio', icon: 'photo_library' },
   { href: '/services', label: 'Services', icon: 'design_services' },
   { href: '/availability', label: 'Availability', icon: 'calendar_month' },
   { href: '/bookings', label: 'Bookings', icon: 'inbox' },

@@ -13,7 +13,8 @@ export async function create(req: Request, res: Response, next: NextFunction): P
 
 export async function list(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const bookings = await service.listScopedBookings(req.context.actor!.userId);
+    const status = typeof req.query['status'] === 'string' ? req.query['status'] : undefined;
+    const bookings = await service.listScopedBookings(req.context.actor!.userId, status);
     res.status(200).json(success({ bookings }, { requestId: req.context.requestId }));
   } catch (err) {
     next(err);

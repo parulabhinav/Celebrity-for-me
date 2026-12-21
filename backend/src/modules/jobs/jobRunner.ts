@@ -6,6 +6,7 @@ import {
   insertBookingStatusHistory,
 } from '../bookings/bookings.repository.js';
 import { BookingState, fromDbBookingStatus, validateBookingTransition } from '../bookings/bookingStateMachine.js';
+import { notifyUserEmail } from '../notifications/notification.service.js';
 import { getActivePaymentProvider } from '../payments/payment.service.js';
 import { evaluatePayoutEligibilityInTx } from '../payouts/payoutEligibility.service.js';
 import { initiateFullRefundForBookingInTx } from '../refunds/refund.service.js';
@@ -83,14 +84,55 @@ async function expireOverdueBookingsInTx(
       toStatus: nextDbStatus,
       actorUserId: null,
       actorType: 'system',
-      reason: '24-hour talent response deadline expired (background worker)',
+      reason: 'Talent response deadline expired (background worker)',
     });
 
-    await initiateFullRefundForBookingInTx(client, provider, {
-      bookingId: locked.id,
-      reasonCode: 'booking_expired',
-      initiatedByUserId: null,
-    });
+    const capturedRes = await client.query<{ id: string }>(
+      `SELECT id FROM payments WHERE booking_id = $1 AND status = 'captured' LIMIT 1`,
+      [locked.id],
+    );
+    const hadCapturedPayment = capturedRes.rows.length > 0;
+    if (hadCapturedPayment) {
+      await initiateFullRefundForBookingInTx(client, provider, {
+        bookingId: locked.id,
+        reasonCode: 'booking_expired',
+        initiatedByUserId: null,
+      });
+    }
+
+    const parties = await client.query<{ cust_user_id: string; talent_user_id: string }>(
+      `SELECT cp.user_id AS cust_user_id, ta.user_id AS talent_user_id
+       FROM bookings b
+       JOIN customer_profiles cp ON cp.id = b.customer_profile_id
+       JOIN talent_accounts ta ON ta.id = b.talent_account_id
+       WHERE b.id = $1`,
+      [locked.id],
+    );
+    const party = parties.rows[0];
+    if (party) {
+      await notifyUserEmail(
+        {
+          userId: party.cust_user_id,
+          eventType: 'BOOKING_EXPIRED',
+          title: `Booking ${locked.booking_reference} expired`,
+          body: hadCapturedPayment
+            ? `Your booking ${locked.booking_reference} expired because the celebrity did not respond before the deadline. A full refund has been initiated.`
+            : `Your booking request ${locked.booking_reference} expired because the celebrity did not respond before the deadline.`,
+          payload: { bookingId: locked.id },
+        },
+        client,
+      );
+      await notifyUserEmail(
+        {
+          userId: party.talent_user_id,
+          eventType: 'BOOKING_EXPIRED',
+          title: `Booking request ${locked.booking_reference} expired`,
+          body: `Booking ${locked.booking_reference} has automatically expired after the response deadline passed without acceptance.`,
+          payload: { bookingId: locked.id },
+        },
+        client,
+      );
+    }
 
     expiredCount++;
   }

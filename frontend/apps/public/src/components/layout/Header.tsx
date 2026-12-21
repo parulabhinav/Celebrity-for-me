@@ -9,17 +9,14 @@ import { listMyBookings } from '@cfm/api/bookings';
 import { isBookingLiveActive } from '@cfm/api/sessionWindow';
 import { useWishlist } from '@cfm/api/wishlist';
 import { getStoredPhone } from '@cfm/api/profilePrefs';
+import { InitialsAvatar } from '@cfm/ui/InitialsAvatar';
 import { BrandLogo } from '@cfm/ui/ShellPrimitives';
-
-const DEFAULT_AVATAR_URL =
-  'https://lh3.googleusercontent.com/aida/AEtjO1X7PnoHo1gyFjNHiZl79-DzkFqpuuki4L2BLVGSTIQ7EeYvJVgqcUcOdb9UtdLR6_K4IYIaxQ-QQq4Uk_d40tIctAolxa3EDMvVXzgfU7hpAn6P5YPm_T3nOdwQYoklrVcUIAO1X2sg2THTh-iOBfRyx5WpJchVOVtTMNfdcw4GFCD9piKo1T52HLLx83cMhMiO8B4exJJMxVn9e6JI3dm-wvJYvdSlNr38RI7zbLta18Qj9sz2ViIi8dBgSW-0bX3p2sew6M5eYg';
 
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, isAuthenticated, logout } = useAuth();
   const { items: wishlistItems } = useWishlist();
-  const [avatarError, setAvatarError] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [storedPhone, setStoredPhoneState] = useState('');
@@ -176,18 +173,11 @@ export function Header() {
               className="flex items-center gap-2 group rounded-full pr-2 py-1 hover:bg-surface-container-low/80 transition-colors"
             >
               <div className="relative">
-                {!avatarError ? (
-                  <img
-                    alt="Profile"
-                    className="w-8 h-8 rounded-full object-cover ring-2 ring-secondary-container"
-                    src={DEFAULT_AVATAR_URL}
-                    onError={() => setAvatarError(true)}
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-primary-container text-on-primary flex items-center justify-center font-label-md text-xs font-bold ring-2 ring-secondary-container">
-                    {user?.name ? user.name.slice(0, 2).toUpperCase() : 'PV'}
-                  </div>
-                )}
+                <InitialsAvatar
+                  name={user?.name || (isAuthenticated ? user?.email : 'Guest Patron')}
+                  fallbackInitials="GP"
+                  size="md"
+                />
                 <span className="absolute -bottom-1 -right-1 flex items-center justify-center w-4 h-4 rounded-full bg-primary text-on-primary text-[10px]">
                   <span className="material-symbols-outlined text-[10px]">verified</span>
                 </span>

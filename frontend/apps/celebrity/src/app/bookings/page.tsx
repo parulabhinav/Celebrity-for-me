@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CelebrityShell } from '@/components/CelebrityShell';
 import { GlassCard } from '@cfm/ui/GlassCard';
@@ -16,28 +17,88 @@ import {
   rejectTalentBooking,
 } from '@cfm/api/portal';
 import { formatInr } from '@cfm/api/mockTalents';
-import { formatDurationCompact, getBookingScheduledAt } from '@cfm/api/sessionWindow';
+import { getBookingScheduledAt } from '@cfm/api/sessionWindow';
 
-type PortalBookingTab = 'pending' | 'accepted' | 'in_progress' | 'delivered' | 'completed';
+type PortalBookingTab =
+  | 'all'
+  | 'pending'
+  | 'awaiting_payment'
+  | 'accepted'
+  | 'in_progress'
+  | 'delivered'
+  | 'completed'
+  | 'rejected_expired';
 
 const TABS: Array<{ key: PortalBookingTab; label: string }> = [
-  { key: 'pending', label: 'Pending (24h)' },
+  { key: 'pending', label: 'Pending (48h)' },
+  { key: 'awaiting_payment', label: 'Awaiting Payment' },
   { key: 'accepted', label: 'Accepted' },
   { key: 'in_progress', label: 'In Progress' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'completed', label: 'Completed' },
+  { key: 'rejected_expired', label: 'Rejected / Expired' },
+  { key: 'all', label: 'All Bookings' },
 ];
 
-export default function PortalBookingsPage() {
+function classifyBooking(
+  b: BookingRecord,
+  nowMs: number,
+): Exclude<PortalBookingTab, 'all'> {
+  if (b.bookingStatus === 'awaiting_talent_response') {
+    if (
+      b.talentResponseDeadlineAt &&
+      nowMs >= new Date(b.talentResponseDeadlineAt).getTime()
+    ) {
+      return 'rejected_expired';
+    }
+    return 'pending';
+  }
+  if (b.bookingStatus === 'pending_payment') return 'awaiting_payment';
+  if (b.bookingStatus === 'accepted') return 'accepted';
+  if (['in_progress', 'revision_requested'].includes(b.bookingStatus)) return 'in_progress';
+  if (['delivered', 'under_inspection'].includes(b.bookingStatus)) return 'delivered';
+  if (['rejected', 'expired', 'cancelled', 'partially_refunded'].includes(b.bookingStatus)) {
+    return 'rejected_expired';
+  }
+  return 'completed';
+}
+
+function formatLiveCountdown(msRemaining: number): string {
+  const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s remaining`;
+}
+
+function PortalBookingsContent() {
   const { user, isAuthenticated } = useAuth();
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get('tab') as PortalBookingTab | null;
+
   const isOwner = Boolean(user?.roles.includes('talent'));
   const isAdmin = hasAdminRole(user?.roles);
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<PortalBookingTab>('pending');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const [activeTab, setActiveTab] = useState<PortalBookingTab>(
+    requestedTab && TABS.some((t) => t.key === requestedTab) ? requestedTab : 'pending',
+  );
   const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
+
+  useEffect(() => {
+    if (requestedTab && TABS.some((t) => t.key === requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   const { data: account } = useQuery({
     queryKey: ['portal-account'],
@@ -58,6 +119,7 @@ export default function PortalBookingsPage() {
     queryFn: listMyBookings,
     enabled: isAuthenticated,
     retry: false,
+    refetchInterval: 30_000,
   });
 
   const verificationStatus =
@@ -68,31 +130,55 @@ export default function PortalBookingsPage() {
 
   const talentBookings = useMemo(() => {
     const profileIds = new Set(profiles.map((p) => p.id));
-    return profileIds.size > 0
-      ? bookings.filter((b) => profileIds.has(b.talentProfileId))
-      : bookings;
+    if (profileIds.size === 0) return bookings;
+    const matched = bookings.filter((b) => profileIds.has(b.talentProfileId));
+    return matched.length > 0 ? matched : bookings;
   }, [bookings, profiles]);
 
+  // Trigger a refresh if an awaiting_talent_response row crosses its deadline locally
+  useEffect(() => {
+    const hasNewlyElapsed = talentBookings.some(
+      (b) =>
+        b.bookingStatus === 'awaiting_talent_response' &&
+        b.talentResponseDeadlineAt &&
+        nowMs >= new Date(b.talentResponseDeadlineAt).getTime(),
+    );
+    if (hasNewlyElapsed) {
+      void queryClient.invalidateQueries({ queryKey: ['portal-bookings'] });
+    }
+  }, [nowMs, talentBookings, queryClient]);
+
+  const tabCounts = useMemo(() => {
+    const counts: Record<PortalBookingTab, number> = {
+      all: talentBookings.length,
+      pending: 0,
+      awaiting_payment: 0,
+      accepted: 0,
+      in_progress: 0,
+      delivered: 0,
+      completed: 0,
+      rejected_expired: 0,
+    };
+    for (const b of talentBookings) {
+      counts[classifyBooking(b, nowMs)] += 1;
+    }
+    return counts;
+  }, [talentBookings, nowMs]);
+
   const filtered = useMemo(() => {
-    return talentBookings.filter((b) => {
-      if (activeTab === 'pending') return b.bookingStatus === 'awaiting_talent_response';
-      if (activeTab === 'accepted') return b.bookingStatus === 'accepted';
-      if (activeTab === 'in_progress') {
-        return ['in_progress', 'revision_requested'].includes(b.bookingStatus);
-      }
-      if (activeTab === 'delivered') {
-        return ['delivered', 'under_inspection'].includes(b.bookingStatus);
-      }
-      return ['completed', 'rejected', 'cancelled', 'expired'].includes(b.bookingStatus);
-    });
-  }, [talentBookings, activeTab]);
+    if (activeTab === 'all') return talentBookings;
+    return talentBookings.filter((b) => classifyBooking(b, nowMs) === activeTab);
+  }, [talentBookings, activeTab, nowMs]);
 
   const acceptMutation = useMutation({
     mutationFn: (id: string) => acceptTalentBooking(id),
     onSuccess: (updated) => {
       setActionMsg({
         type: 'success',
-        text: `Accepted booking ${updated.bookingReference}. Patron has been notified.`,
+        text:
+          updated.bookingStatus === 'pending_payment'
+            ? `Accepted booking ${updated.bookingReference}. Patron has been notified to complete escrow payment.`
+            : `Accepted booking ${updated.bookingReference}. Patron has been notified.`,
       });
       queryClient.invalidateQueries({ queryKey: ['portal-bookings'] });
     },
@@ -109,7 +195,7 @@ export default function PortalBookingsPage() {
     onSuccess: (updated) => {
       setActionMsg({
         type: 'success',
-        text: `Declined booking ${updated.bookingReference}. Escrow refund initiated.`,
+        text: `Declined booking ${updated.bookingReference}.`,
       });
       queryClient.invalidateQueries({ queryKey: ['portal-bookings'] });
     },
@@ -121,17 +207,17 @@ export default function PortalBookingsPage() {
     },
   });
 
-  const getDeadlineText = (booking: BookingRecord) => {
-    if (!booking.talentResponseDeadlineAt) return '24h response SLA';
-    const diff = new Date(booking.talentResponseDeadlineAt).getTime() - Date.now();
-    if (diff <= 0) return 'SLA deadline elapsed';
-    return `${formatDurationCompact(diff)} remaining`;
+  const getDeadlineBadge = (booking: BookingRecord) => {
+    if (!booking.talentResponseDeadlineAt) return 'Response window active';
+    const diff = new Date(booking.talentResponseDeadlineAt).getTime() - nowMs;
+    if (diff <= 0) return 'Deadline expired';
+    return formatLiveCountdown(diff);
   };
 
   return (
     <CelebrityShell
       title="Talent Booking Queue"
-      subtitle="Respond to pending patron requests within 24 hours, upload completed deliverables, and inspect timelines."
+      subtitle="Respond to pending patron requests before the 48h deadline expires, upload deliverables, and inspect booking timelines."
     >
       {actionMsg && (
         <div
@@ -145,7 +231,7 @@ export default function PortalBookingsPage() {
         </div>
       )}
 
-      {/* Tabs */}
+      {/* Tabs with Live Counts */}
       <div className="flex flex-wrap gap-2">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.key;
@@ -154,13 +240,20 @@ export default function PortalBookingsPage() {
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`px-4 py-2 rounded-full text-xs font-bold transition-all ${
+              className={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
                 isActive
                   ? 'bg-secondary text-on-secondary shadow-sm'
                   : 'glass-surface-1 text-on-surface-variant hover:text-on-surface'
               }`}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                  isActive ? 'bg-white/25 text-white' : 'bg-surface-container-high text-primary'
+                }`}
+              >
+                {tabCounts[tab.key]}
+              </span>
             </button>
           );
         })}
@@ -177,14 +270,17 @@ export default function PortalBookingsPage() {
             No bookings in &ldquo;{TABS.find((t) => t.key === activeTab)?.label}&rdquo;
           </p>
           <p className="font-body-sm text-xs text-on-surface-variant">
-            Switch tabs above to inspect pending, accepted, delivered, or settled mandates.
+            Switch tabs above or check &ldquo;All Bookings&rdquo; to inspect every booking across all statuses.
           </p>
         </GlassCard>
       ) : (
         <div className="space-y-space-md">
           {filtered.map((booking) => {
             const scheduled = getBookingScheduledAt(booking);
-            const isPending = booking.bookingStatus === 'awaiting_talent_response';
+            const classified = classifyBooking(booking, nowMs);
+            const isActionablePending =
+              booking.bookingStatus === 'awaiting_talent_response' && classified === 'pending';
+
             return (
               <GlassCard key={booking.id} className="p-space-lg border border-outline-variant/25">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -193,7 +289,19 @@ export default function PortalBookingsPage() {
                       <span className="font-mono text-xs font-bold text-secondary">
                         {booking.bookingReference}
                       </span>
-                      <BookingStatusBadge status={booking.bookingStatus} />
+                      <BookingStatusBadge
+                        status={
+                          booking.bookingStatus === 'awaiting_talent_response' &&
+                          classified === 'rejected_expired'
+                            ? 'expired'
+                            : booking.bookingStatus
+                        }
+                      />
+                      {booking.bookingStatus === 'pending_payment' && booking.talentRespondedAt && (
+                        <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-bold uppercase">
+                          Accepted · Awaiting Patron Payment
+                        </span>
+                      )}
                       <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-surface-container-low text-on-surface-variant font-medium">
                         Patron Profile: {booking.customerProfileId.slice(0, 8)}...
                       </span>
@@ -202,10 +310,15 @@ export default function PortalBookingsPage() {
                       {booking.serviceCode.replace(/_/g, ' ')}
                     </h3>
                     <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-on-surface-variant">
-                      <span>Scheduled Slot: {scheduled.toLocaleString()}</span>
-                      {isPending && (
-                        <span className="font-semibold text-secondary">
-                          Response Window: {getDeadlineText(booking)}
+                      <span>
+                        Requested Slot:{' '}
+                        {booking.requestedDate
+                          ? `${booking.requestedDate} ${booking.requestedSlotStart ?? ''}`
+                          : scheduled.toLocaleString()}
+                      </span>
+                      {isActionablePending && (
+                        <span className="font-bold text-secondary font-mono">
+                          Countdown: {getDeadlineBadge(booking)}
                         </span>
                       )}
                     </div>
@@ -221,7 +334,7 @@ export default function PortalBookingsPage() {
                       </p>
                     </div>
 
-                    {isPending && (
+                    {isActionablePending && (
                       <>
                         <button
                           type="button"
@@ -265,5 +378,19 @@ export default function PortalBookingsPage() {
         </div>
       )}
     </CelebrityShell>
+  );
+}
+
+export default function PortalBookingsPage() {
+  return (
+    <Suspense
+      fallback={
+        <CelebrityShell title="Talent Booking Queue" subtitle="Loading bookings...">
+          <GlassCard className="p-space-xl text-center">Loading...</GlassCard>
+        </CelebrityShell>
+      }
+    >
+      <PortalBookingsContent />
+    </Suspense>
   );
 }

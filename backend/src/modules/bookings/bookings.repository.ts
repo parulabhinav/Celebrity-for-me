@@ -22,6 +22,9 @@ export interface BookingRow {
   payment_confirmed_at: Date | null;
   talent_response_deadline_at: Date | null;
   talent_responded_at: Date | null;
+  requested_date: Date | string | null;
+  requested_slot_start: string | null;
+  requested_slot_end: string | null;
   completed_at: Date | null;
   cancelled_at: Date | null;
   cancellation_reason: string | null;

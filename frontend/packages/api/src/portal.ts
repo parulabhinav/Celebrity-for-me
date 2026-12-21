@@ -1,4 +1,5 @@
-import { apiClient } from './apiClient';
+import { apiClient, getApiBaseUrl, getStoredTokens } from './apiClient';
+import type { NextWeekWindow } from './availabilityCalendar';
 import type { BookingRecord } from './bookings';
 
 export interface TalentAccount {
@@ -21,11 +22,29 @@ export interface AccessibleTalentProfile {
   headline: string | null;
   isPrimary: boolean;
   isDiscoverable: boolean;
+  profileImageAssetId?: string | null;
+  coverImageAssetId?: string | null;
+  profileImageUrl?: string | null;
+  coverImageUrl?: string | null;
   socialLinks: Record<string, string>;
   verificationStatus: string;
   accessRole: 'owner' | 'manager';
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PortfolioItemRecord {
+  id: string;
+  talentProfileId: string;
+  mediaAssetId: string;
+  imageUrl: string | null;
+  title: string | null;
+  description: string | null;
+  eventDate: string | null;
+  location: string | null;
+  eventType: string | null;
+  sortOrder: number;
+  createdAt: string;
 }
 
 export interface CanonicalService {
@@ -39,9 +58,14 @@ export interface CanonicalService {
 export interface AvailabilityRule {
   id: string;
   dayOfWeek: number;
+  specificDate?: string | null;
   startTimeLocal: string;
   endTimeLocal: string;
   timezone: string;
+  slotDurationMinutes: number;
+  appearanceType: 'online' | 'offline';
+  location?: string | null;
+  isPublished?: boolean;
 }
 
 export interface AvailabilityBlock {
@@ -49,6 +73,47 @@ export interface AvailabilityBlock {
   blockType: string;
   startAt: string;
   endAt: string;
+  reason?: string | null;
+}
+
+export interface PublicTimeSlot {
+  ruleId: string;
+  dateIso: string;
+  startTimeLocal: string;
+  endTimeLocal: string;
+  label: string;
+  timezone: string;
+  durationMinutes: number;
+  appearanceType: 'online' | 'offline';
+  location: string | null;
+}
+
+export interface PublicDateAvailability {
+  dateIso: string;
+  isBlocked: boolean;
+  reason: string | null;
+  slots: PublicTimeSlot[];
+}
+
+export interface PublicTalentAvailabilityResponse {
+  talentProfileId: string;
+  nextWeekWindow: NextWeekWindow;
+  published: boolean;
+  emptyReason: string | null;
+  dates: PublicDateAvailability[];
+  requestedDate?: PublicDateAvailability;
+  rules: AvailabilityRule[];
+  blocks: AvailabilityBlock[];
+}
+
+export interface PortalTalentAvailabilityResponse {
+  talentProfileId: string;
+  nextWeekWindow: NextWeekWindow;
+  published: boolean;
+  publishedAt: string | null;
+  rules: AvailabilityRule[];
+  blocks: AvailabilityBlock[];
+  dates: PublicDateAvailability[];
 }
 
 export interface PayoutBankAccount {
@@ -142,6 +207,8 @@ export async function updateTalentProfile(
     headline?: string | null;
     isPrimary?: boolean;
     isDiscoverable?: boolean;
+    profileImageAssetId?: string | null;
+    coverImageAssetId?: string | null;
     socialLinks?: Record<string, string>;
   },
 ) {
@@ -150,6 +217,85 @@ export async function updateTalentProfile(
     input,
   );
   return res.data.profile;
+}
+
+export async function uploadMediaAssetFile(
+  purpose:
+    | 'profile_avatar'
+    | 'profile_cover'
+    | 'portfolio'
+    | 'kyc_document'
+    | 'shoutout_deliverable',
+  file: File,
+): Promise<{
+  id: string;
+  storageProvider: string;
+  storageKey: string;
+}> {
+  const initRes = await apiClient.post<{
+    media: { id: string; storageProvider: string; storageKey: string };
+    proxyUploadPath: string;
+  }>('/api/v1/media/upload-init', {
+    purpose,
+    mimeType: file.type || 'image/jpeg',
+    sizeBytes: file.size,
+    fileName: file.name,
+  });
+
+  const mediaId = initRes.data.media.id;
+  const { accessToken } = getStoredTokens();
+  const baseUrl = getApiBaseUrl();
+
+  const uploadRes = await fetch(`${baseUrl}/api/v1/media/${encodeURIComponent(mediaId)}/upload`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: file,
+  });
+
+  if (!uploadRes.ok) {
+    const errText = await uploadRes.text();
+    throw new Error(errText || `Upload failed with status ${uploadRes.status}`);
+  }
+
+  const completeRes = await apiClient.post<{
+    media: { id: string; storageProvider: string; storageKey: string };
+  }>(`/api/v1/media/${encodeURIComponent(mediaId)}/complete`, {});
+
+  return completeRes.data.media;
+}
+
+export async function listTalentPortfolio(profileId: string): Promise<PortfolioItemRecord[]> {
+  const res = await apiClient.get<{ items: PortfolioItemRecord[] }>(
+    `/api/v1/talent/profiles/${encodeURIComponent(profileId)}/portfolio`,
+  );
+  return res.data.items;
+}
+
+export async function addTalentPortfolioItem(
+  profileId: string,
+  input: {
+    mediaAssetId: string;
+    title: string;
+    description?: string;
+    eventDate?: string;
+    location?: string;
+    eventType?: string;
+  },
+): Promise<PortfolioItemRecord> {
+  const res = await apiClient.post<{ item: PortfolioItemRecord }>(
+    `/api/v1/talent/profiles/${encodeURIComponent(profileId)}/portfolio`,
+    input,
+  );
+  return res.data.item;
+}
+
+export async function deleteTalentPortfolioItem(profileId: string, itemId: string): Promise<void> {
+  await apiClient.delete(
+    `/api/v1/talent/profiles/${encodeURIComponent(profileId)}/portfolio/${encodeURIComponent(itemId)}`,
+  );
 }
 
 export async function listCanonicalServices(): Promise<CanonicalService[]> {
@@ -179,29 +325,66 @@ export async function upsertTalentOffering(
   return res.data.offering;
 }
 
-export async function getPublicTalentAvailability(profileId: string): Promise<{
-  talentProfileId: string;
-  rules: AvailabilityRule[];
-  blocks: AvailabilityBlock[];
-}> {
-  const res = await apiClient.get<{
-    talentProfileId: string;
-    rules: AvailabilityRule[];
-    blocks: AvailabilityBlock[];
-  }>(`/api/v1/discovery/talents/${encodeURIComponent(profileId)}/availability`, {
-    skipAuth: true,
-  });
+export async function getPublicTalentAvailability(
+  profileId: string,
+  dateIso?: string,
+): Promise<PublicTalentAvailabilityResponse> {
+  const qs = dateIso ? `?date=${encodeURIComponent(dateIso)}` : '';
+  const res = await apiClient.get<PublicTalentAvailabilityResponse>(
+    `/api/v1/discovery/talents/${encodeURIComponent(profileId)}/availability${qs}`,
+    {
+      skipAuth: true,
+    },
+  );
+  return res.data;
+}
+
+export async function getPortalTalentAvailability(
+  profileId: string,
+): Promise<PortalTalentAvailabilityResponse> {
+  const res = await apiClient.get<PortalTalentAvailabilityResponse>(
+    `/api/v1/talent/profiles/${encodeURIComponent(profileId)}/availability`,
+  );
+  return res.data;
+}
+
+export async function publishNextWeekAvailability(
+  profileId: string,
+  input?: {
+    weekStartDate?: string;
+    rules?: Array<{
+      dayOfWeek?: number;
+      specificDate?: string;
+      startTimeLocal: string;
+      endTimeLocal: string;
+      timezone: string;
+      slotDurationMinutes?: number;
+      appearanceType?: 'online' | 'offline';
+      location?: string;
+      isActive?: boolean;
+    }>;
+  },
+): Promise<PortalTalentAvailabilityResponse> {
+  const res = await apiClient.post<PortalTalentAvailabilityResponse>(
+    `/api/v1/talent/profiles/${encodeURIComponent(profileId)}/availability/publish-week`,
+    input ?? {},
+  );
   return res.data;
 }
 
 export async function addAvailabilityRule(
   profileId: string,
   input: {
-    dayOfWeek: number;
+    dayOfWeek?: number;
+    specificDate?: string;
     startTimeLocal: string;
     endTimeLocal: string;
     timezone: string;
+    slotDurationMinutes?: number;
+    appearanceType?: 'online' | 'offline';
+    location?: string;
     isActive?: boolean;
+    isPublished?: boolean;
   },
 ) {
   const res = await apiClient.post<{ rule: AvailabilityRule }>(
@@ -209,6 +392,12 @@ export async function addAvailabilityRule(
     input,
   );
   return res.data.rule;
+}
+
+export async function deleteAvailabilityRule(profileId: string, ruleId: string): Promise<void> {
+  await apiClient.delete(
+    `/api/v1/talent/profiles/${encodeURIComponent(profileId)}/availability/rules/${encodeURIComponent(ruleId)}`,
+  );
 }
 
 export async function addAvailabilityBlock(
@@ -220,6 +409,12 @@ export async function addAvailabilityBlock(
     input,
   );
   return res.data.block;
+}
+
+export async function deleteAvailabilityBlock(profileId: string, blockId: string): Promise<void> {
+  await apiClient.delete(
+    `/api/v1/talent/profiles/${encodeURIComponent(profileId)}/availability/blocks/${encodeURIComponent(blockId)}`,
+  );
 }
 
 export async function acceptTalentBooking(bookingId: string): Promise<BookingRecord> {

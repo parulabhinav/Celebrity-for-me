@@ -17,6 +17,7 @@
     "./mockTalents": "./src/mockTalents.ts",
     "./wishlist": "./src/wishlist.ts",
     "./profilePrefs": "./src/profilePrefs.ts",
+    "./availabilityCalendar": "./src/availabilityCalendar.ts",
     "./types/api": "./src/types/api.d.ts"
   }
 }

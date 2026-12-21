@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { paginated, success } from '../../shared/http/response.js';
+import { getPublicMediaStream } from '../media/media.service.js';
 import * as service from './catalog.service.js';
 
 export async function getServices(
@@ -110,8 +111,157 @@ export async function getPublicAvailability(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const availability = await service.getPublicTalentAvailability(String(req.params['id'] ?? ''));
+    const requestedDate = typeof req.query['date'] === 'string' ? req.query['date'] : undefined;
+    const availability = await service.getPublicTalentAvailability(
+      String(req.params['id'] ?? ''),
+      requestedDate,
+    );
     res.status(200).json(success(availability, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPortalAvailability(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const availability = await service.getTalentAvailabilityForPortal(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+    );
+    res.status(200).json(success(availability, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function publishNextWeek(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await service.publishNextWeekAvailability(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+      req.body,
+    );
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeAvailabilityRule(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await service.deleteAvailabilityRule(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+      String(req.params['ruleId'] ?? ''),
+    );
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeAvailabilityBlock(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await service.deleteAvailabilityBlock(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+      String(req.params['blockId'] ?? ''),
+    );
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listPortfolio(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const items = await service.listTalentPortfolioItems(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+    );
+    res.status(200).json(success({ items }, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function addPortfolio(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const item = await service.addTalentPortfolioItem(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+      req.body,
+    );
+    res.status(201).json(success({ item }, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removePortfolio(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await service.deleteTalentPortfolioItem(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+      String(req.params['itemId'] ?? ''),
+    );
+    res.status(200).json(success(result, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getBookingConfig(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const config = await service.getPublicBookingConfig();
+    res.status(200).json(success(config, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function streamPublicMedia(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const file = await getPublicMediaStream(String(req.params['id'] ?? ''));
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(file.buffer);
   } catch (err) {
     next(err);
   }

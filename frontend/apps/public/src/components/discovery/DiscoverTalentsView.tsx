@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { GlassCard } from '@cfm/ui/GlassCard';
+import { InitialsAvatar, InitialsCover } from '@cfm/ui/InitialsAvatar';
 import { listDiscoveryTalents, type DiscoveryTalentSummary } from '@cfm/api/bookings';
 import { ApiClientError } from '@cfm/api/apiClient';
 import { useWishlist } from '@cfm/api/wishlist';
@@ -25,13 +26,6 @@ function TalentDiscoveryCard({
 }) {
   const { isSaved, toggle } = useWishlist();
   const saved = isSaved(talent.slug);
-  const gradient = PORTRAIT_FALLBACK_GRADIENTS[index % PORTRAIT_FALLBACK_GRADIENTS.length];
-  const initials = talent.displayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
 
   return (
     <Link
@@ -43,13 +37,15 @@ function TalentDiscoveryCard({
         specularRim
         className="h-full rounded-[1rem] bg-surface-container-lowest/80 shadow-lg hover:shadow-2xl transition-all duration-300 flex flex-col"
       >
-        <div
-          className={`relative h-64 w-full overflow-hidden bg-gradient-to-br ${gradient} flex items-center justify-center`}
-        >
-          <span className="font-display-hero text-5xl font-bold text-white/90 tracking-tight group-hover:scale-105 transition-transform duration-500">
-            {initials || 'CF'}
-          </span>
-          <div className="absolute inset-0 bg-gradient-to-t from-on-surface/85 via-on-surface/20 to-transparent" />
+        <div className="relative h-64 w-full overflow-hidden">
+          <InitialsCover
+            name={talent.displayName}
+            imageUrl={talent.coverImageUrl ?? talent.profileImageUrl}
+            index={index}
+            className="h-64 w-full"
+            imgClassName="group-hover:scale-105 transition-transform duration-500"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-on-surface/85 via-on-surface/20 to-transparent pointer-events-none" />
 
           <div className="absolute top-3 left-3 flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-lowest/90 backdrop-blur-md shadow-sm">
             <span className="material-symbols-outlined material-symbols-filled text-secondary text-sm">
@@ -98,13 +94,21 @@ function TalentDiscoveryCard({
             </div>
           </div>
 
-          <div className="absolute bottom-3 left-3 right-3 text-white">
-            <h3 className="font-headline-sm text-headline-sm font-bold tracking-tight">
-              {talent.displayName}
-            </h3>
-            <p className="font-body-sm text-body-sm text-white/85 line-clamp-1">
-              {talent.headline || 'Verified CelebrityForMe Artist'}
-            </p>
+          <div className="absolute bottom-3 left-3 right-3 text-white flex items-center gap-2.5">
+            <InitialsAvatar
+              name={talent.displayName}
+              imageUrl={talent.profileImageUrl}
+              size="sm"
+              className="shrink-0"
+            />
+            <div className="min-w-0">
+              <h3 className="font-headline-sm text-headline-sm font-bold tracking-tight truncate">
+                {talent.displayName}
+              </h3>
+              <p className="font-body-sm text-body-sm text-white/85 line-clamp-1">
+                {talent.headline || 'Verified CelebrityForMe Artist'}
+              </p>
+            </div>
           </div>
         </div>
 

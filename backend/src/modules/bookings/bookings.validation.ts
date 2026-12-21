@@ -87,6 +87,18 @@ export const createBookingSchema = z
       'live_appearance_event',
     ]),
     quoteId: z.string().uuid().optional(),
+    requestedDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'requestedDate must be YYYY-MM-DD')
+      .optional(),
+    requestedSlotStart: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'requestedSlotStart must be HH:MM')
+      .optional(),
+    requestedSlotEnd: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'requestedSlotEnd must be HH:MM')
+      .optional(),
     shoutoutDetails: shoutoutDetailsSchema.optional(),
     promotionDetails: promotionDetailsSchema.optional(),
     endorsementDetails: endorsementDetailsSchema.optional(),
