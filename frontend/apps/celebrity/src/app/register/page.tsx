@@ -83,7 +83,7 @@ export default function CelebrityRegisterPage() {
           panOrIdentityRef: panOrIdRef.trim(),
           mandateNotes: mandateNotes.trim() || 'Direct talent onboarding submission',
         },
-        documentAssetIds: ['kyc-pilot-submission'],
+        documentAssetIds: [],
       });
       router.push('/dashboard');
     } catch (err) {

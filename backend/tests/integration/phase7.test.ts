@@ -5,6 +5,7 @@ import app from '../../src/app.js';
 import { closePool, pool } from '../../src/config/database.js';
 import { env } from '../../src/config/env.js';
 import { getBookingLedgerSummary } from '../../src/modules/ledger/ledger.service.js';
+import { otpDelivery } from '../../src/modules/auth/otpDelivery.js';
 import { emailNotificationProvider } from '../../src/modules/notifications/logNotificationProvider.js';
 import { hashPassword } from '../../src/shared/security/crypto.js';
 import { generateTotpCode, generateTotpSecretBase32 } from '../../src/shared/security/totp.js';
@@ -128,6 +129,90 @@ describe('Phase 7: Media, Disputes, Reviews, Admin Queues & Notifications', () =
        ORDER BY changed_at DESC LIMIT 1`,
     );
     expect(histRes.rows[0]?.changed_by_user_id).toBe(adminUserId);
+  });
+
+  it('Celebrity Portal E2E onboarding: 3-step OTP -> account -> profile -> KYC with documentAssetIds: [] -> pending_review & visible in admin queue', async () => {
+    const { adminToken } = await createSuperAdminAndLogin();
+    const tag = randomUUID().slice(0, 8);
+    const email = `celeb-e2e-${tag}@example.com`;
+    const password = 'CelebPassword123!';
+
+    let capturedOtp = '';
+    const otpSpy = vi.spyOn(otpDelivery, 'sendEmailOtp').mockImplementationOnce(async (payload) => {
+      capturedOtp = payload.code;
+    });
+
+    const reqOtp = await request(app).post('/api/v1/auth/register/request-otp').send({ email });
+    otpSpy.mockRestore();
+    expect(reqOtp.status).toBe(200);
+    expect(capturedOtp).toMatch(/^\d{6}$/);
+
+    const verOtp = await request(app)
+      .post('/api/v1/auth/register/verify-otp')
+      .send({ email, otp: capturedOtp });
+    expect(verOtp.status).toBe(200);
+
+    const completeReg = await request(app).post('/api/v1/auth/register/complete').send({
+      email,
+      registrationToken: verOtp.body.data.registrationToken,
+      password,
+      confirmPassword: password,
+      name: `Celeb E2E ${tag}`,
+    });
+    expect(completeReg.status).toBe(201);
+    const celebToken = completeReg.body.data.accessToken as string;
+
+    const acctRes = await request(app)
+      .post('/api/v1/talent/account')
+      .set('Authorization', `Bearer ${celebToken}`)
+      .send({ legalName: `Celeb Legal ${tag}` });
+    expect(acctRes.status).toBe(201);
+    const talentAccountId = acctRes.body.data.account.id as string;
+
+    const profRes = await request(app)
+      .post('/api/v1/talent/profiles')
+      .set('Authorization', `Bearer ${celebToken}`)
+      .send({
+        displayName: `Celeb Star ${tag}`,
+        headline: 'Actor & Creator',
+        bio: 'E2E KYC verification test',
+        isPrimary: true,
+        isDiscoverable: true,
+      });
+    expect(profRes.status).toBe(201);
+
+    const kycRes = await request(app)
+      .post('/api/v1/talent/verifications')
+      .set('Authorization', `Bearer ${celebToken}`)
+      .send({
+        submittedPayload: {
+          legalName: `Celeb Legal ${tag}`,
+          stageName: `Celeb Star ${tag}`,
+          agencyName: 'Independent Representation',
+          panOrIdentityRef: 'FBOPD4567G',
+          mandateNotes: 'Direct talent onboarding submission',
+        },
+        documentAssetIds: [],
+      });
+    expect(kycRes.status).toBe(201);
+    expect(kycRes.body.data.verification.status).toBe('submitted');
+
+    const getAcct = await request(app)
+      .get('/api/v1/talent/account')
+      .set('Authorization', `Bearer ${celebToken}`);
+    expect(getAcct.status).toBe(200);
+    expect(getAcct.body.data.account.verificationStatus).toBe('pending_review');
+
+    const adminQueue = await request(app)
+      .get('/api/v1/admin/verifications?status=submitted')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminQueue.status).toBe(200);
+    expect(
+      adminQueue.body.data.some(
+        (v: { talentAccountId: string; status: string }) =>
+          v.talentAccountId === talentAccountId && v.status === 'submitted',
+      ),
+    ).toBe(true);
   });
 
   it('Media upload, Notifications on accept, Reviews (400 pre-complete, 201 post-complete) & Disputes with RefundService', async () => {
