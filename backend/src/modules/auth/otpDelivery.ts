@@ -1,4 +1,3 @@
-import { env } from '../../config/env.js';
 import { logger } from '../../shared/logger/index.js';
 import {
   ResendEmailProvider,
@@ -14,10 +13,13 @@ export const otpDelivery = {
     purpose: EmailOtpPurpose;
     code: string;
   }): Promise<void> {
-    if (env.NODE_ENV !== 'test' && isResendConfigured(env.RESEND_API_KEY)) {
+    const apiKey = (process.env.RESEND_API_KEY ?? '').trim();
+    const fromEmail = (process.env.RESEND_FROM_EMAIL ?? '').trim() || 'onboarding@resend.dev';
+
+    if (process.env.NODE_ENV !== 'test' && isResendConfigured(apiKey)) {
       const provider = new ResendEmailProvider({
-        apiKey: env.RESEND_API_KEY,
-        fromEmail: env.RESEND_FROM_EMAIL,
+        apiKey,
+        fromEmail,
       });
       await provider.sendOtpEmail({
         to: input.email,
@@ -27,11 +29,18 @@ export const otpDelivery = {
       return;
     }
 
+    if (!isResendConfigured(apiKey)) {
+      logger.warn(
+        { email: input.email, purpose: input.purpose },
+        'RESEND_API_KEY not set — OTP printed to console only.',
+      );
+    }
+
     logger.info(
       { email: input.email, purpose: input.purpose, code: input.code },
-      'Email OTP generated (dev console/logger fallback)',
+      'Email OTP generated (console fallback)',
     );
-    if (env.NODE_ENV === 'development') {
+    if (process.env.NODE_ENV !== 'production') {
       console.info(`[DEV OTP] purpose=${input.purpose} email=${input.email} code=${input.code}`);
     }
   },
