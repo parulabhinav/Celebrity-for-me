@@ -1038,7 +1038,7 @@ export async function getPublicTalentAvailability(
 
   const window = getNextWeekWindow();
 
-  const [rulesRes, blocksRes, pubRes] = await Promise.all([
+  const [rulesRes, blocksRes, pubRes, bookedSlotsRes] = await Promise.all([
     pool.query<{
       id: string;
       day_of_week: number;
@@ -1082,7 +1082,35 @@ export async function getPublicTalentAvailability(
        LIMIT 1`,
       [talentProfileId, window.weekStartDate],
     ),
+    pool.query<{
+      requested_date: string;
+      requested_slot_start: string;
+    }>(
+      `SELECT requested_date::text, requested_slot_start
+       FROM bookings
+       WHERE talent_profile_id = $1
+         AND requested_date IS NOT NULL
+         AND requested_slot_start IS NOT NULL
+         AND requested_date >= $2::date
+         AND requested_date <= $3::date
+         AND booking_status IN (
+           'awaiting_talent_response',
+           'pending_payment',
+           'accepted',
+           'in_progress',
+           'delivered',
+           'under_inspection',
+           'completed'
+         )`,
+      [talentProfileId, window.weekStartDate, window.weekEndDate],
+    ),
   ]);
+
+  const bookedSlotKeys = new Set(
+    bookedSlotsRes.rows.map(
+      (b) => `${b.requested_date.slice(0, 10)}|${b.requested_slot_start.slice(0, 5)}`,
+    ),
+  );
 
   const rules: AvailabilityRuleRecord[] = rulesRes.rows.map((r) => ({
     id: r.id,
@@ -1113,24 +1141,46 @@ export async function getPublicTalentAvailability(
   );
   const published = weekExplicitlyPublished || hasSpecificNextWeekRules;
 
-  const dates = window.dates.map((dateIso) =>
-    evaluateDateAvailability({
-      dateIso,
-      window,
-      rules,
-      blocks,
-      weekExplicitlyPublished,
-    }),
-  );
+  const filterBookedSlots = (evalResult: ReturnType<typeof evaluateDateAvailability>) => {
+    const remainingSlots = evalResult.slots.filter(
+      (s) => !bookedSlotKeys.has(`${s.dateIso}|${s.startTimeLocal}`),
+    );
+    if (evalResult.slots.length > 0 && remainingSlots.length === 0) {
+      return {
+        ...evalResult,
+        isBlocked: true,
+        reason: 'All slots on this date are booked',
+        slots: [],
+      };
+    }
+    return {
+      ...evalResult,
+      slots: remainingSlots,
+    };
+  };
 
-  const requestedDateAvailability = requestedDate
-    ? evaluateDateAvailability({
-        dateIso: requestedDate,
+  const dates = window.dates.map((dateIso) =>
+    filterBookedSlots(
+      evaluateDateAvailability({
+        dateIso,
         window,
         rules,
         blocks,
         weekExplicitlyPublished,
-      })
+      }),
+    ),
+  );
+
+  const requestedDateAvailability = requestedDate
+    ? filterBookedSlots(
+        evaluateDateAvailability({
+          dateIso: requestedDate,
+          window,
+          rules,
+          blocks,
+          weekExplicitlyPublished,
+        }),
+      )
     : undefined;
 
   return {

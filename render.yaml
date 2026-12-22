@@ -49,6 +49,8 @@ services:
         value: onboarding@resend.dev
       - key: BOOKING_FLOW_MODE
         value: ACCEPT_FIRST # PAY_FIRST or ACCEPT_FIRST
+      - key: AVAILABILITY_WINDOW_MODE
+        value: ROLLING_7_DAYS # ROLLING_7_DAYS or NEXT_MON_SUN
       - key: STORAGE_PROVIDER
         value: dbbyte # dbbyte or local
       - key: DBBYTE_ENDPOINT

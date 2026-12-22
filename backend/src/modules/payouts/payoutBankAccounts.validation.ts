@@ -12,6 +12,7 @@ export const createBankAccountSchema = z
       .string()
       .trim()
       .regex(/^\d{6,20}$/, 'accountNumber must contain 6 to 20 digits'),
+    bankName: z.string().trim().max(120).optional(),
     isPrimary: z.boolean().optional().default(true),
   })
   .strict();

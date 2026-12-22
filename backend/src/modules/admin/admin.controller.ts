@@ -104,6 +104,54 @@ export async function resolveDispute(
   }
 }
 
+export async function getConfig(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const configs = await adminService.listPlatformConfigs();
+    res.status(200).json(success({ configs }, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPayoutBanks(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const page = Number(req.query['page'] ?? 1);
+    const limit = Number(req.query['limit'] ?? 20);
+    const status = typeof req.query['status'] === 'string' ? req.query['status'] : undefined;
+    const result = await adminService.listPayoutBankAccountsAdmin({ page, limit, status });
+    res.status(200).json(
+      paginated(result.items, { page, limit, totalItems: result.totalItems }, req.context.requestId),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function decidePayoutBank(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const bankAccount = await adminService.decidePayoutBankAccount(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+      req.body,
+    );
+    res.status(200).json(success({ bankAccount }, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function patchConfig(
   req: Request,
   res: Response,

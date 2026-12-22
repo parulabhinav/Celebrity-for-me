@@ -122,3 +122,20 @@ The payments and booking subsystems are decoupled behind the `PaymentProvider` p
 3. Provision real merchant credentials in your environment secret manager (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and a separate `RAZORPAY_WEBHOOK_SECRET`).
 4. Set `PAYMENT_PROVIDER_MODE=razorpay` — `src/config/env.ts` validates at startup that all three Razorpay credentials are non-empty before accepting traffic.
 5. Configure your Razorpay Dashboard webhook target to `POST /api/v1/webhooks/payments/razorpay`.
+
+---
+
+## Booking Lifecycle & Payout Settlement (`ACCEPT_FIRST` Default)
+
+1. **Request Booking (`POST /api/v1/bookings`)** — Creates booking in `awaiting_talent_response` with `payment_status = 'not_required'` and `talent_response_deadline_at = created_at + talent_response_deadline_hours` (default `48` hours, configurable `24–48`).
+2. **Celebrity Accepts (`POST /api/v1/bookings/:id/accept`)** — Transitions booking to awaiting payment (`pending_payment` / `AWAITING_PAYMENT`) with `payment_status = 'pending'`.
+3. **Patron Pays (`POST /api/v1/payments/initiate` + webhook capture)** — Records full gross payment (`DEBIT customer_clearing`, `CREDIT escrow_holding`), sets `payment_status = 'paid'`, and confirms booking (`accepted`).
+4. **Celebrity Completes (`POST /api/v1/bookings/:id/complete` or approved inspection)** — Transitions booking to `completed`, calculates commission & GST, posts balanced ledger entries releasing `escrow_holding` into `talent_payable` (net payout), `platform_fee_revenue` (commission), and `tax_payable` (GST), and runs `PayoutEligibilityService`.
+
+### Platform Config Keys (`system_configurations`)
+
+| Key | Default | Range / Meaning |
+|---|---|---|
+| `talent_response_deadline_hours` | `48` | Hours (`24–48`) for celebrity to respond before worker auto-expiry |
+| `platform_commission_percent` | `10` | Platform commission percentage (`0–50`) deducted at completion |
+| `gst_percent_on_commission` | `18` | GST percentage (`0–50`) applied on the platform commission |

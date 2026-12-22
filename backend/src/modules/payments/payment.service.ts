@@ -17,14 +17,10 @@ import { BookingState, fromDbBookingStatus, validateBookingTransition } from '..
 import { enqueueJob } from '../jobs/jobRunner.js';
 import { postJournalEntries } from '../ledger/ledger.service.js';
 import { notifyUserEmail } from '../notifications/notification.service.js';
-import { getConfigInt, getConfigJson } from '../platform-config/config_schema.js';
+import { getConfigInt } from '../platform-config/config_schema.js';
 import { RazorpayDisabledAdapter } from '../razorpay/razorpayProviderAdapter.js';
 import { MockPaymentProvider } from './mockPaymentProvider.js';
 import type { PaymentProvider } from './paymentProvider.port.js';
-
-const platformFeeSchema = z.object({
-  default: z.number().int().min(0).max(10000),
-});
 
 export function getActivePaymentProvider(): PaymentProvider {
   if (env.PAYMENT_PROVIDER_MODE === 'razorpay') {
@@ -208,7 +204,6 @@ export async function processPaymentWebhook(input: {
   }
 
   const ttlHours = await getConfigInt('talent_response_ttl_hours');
-  const feeConfig = await getConfigJson('platform_fee_bps', platformFeeSchema);
 
   return withTransaction(async (client) => {
     const insertEventRes = await client.query<{ id: string }>(
@@ -286,9 +281,6 @@ export async function processPaymentWebhook(input: {
           [payment.id, providerPaymentId, JSON.stringify(event.parsedBody)],
         );
 
-        const platformFeeMinor = Math.round((capturedAmount * feeConfig.default) / 10000);
-        const talentPayableMinor = capturedAmount - platformFeeMinor;
-
         const journalLines = [
           {
             accountCode: 'customer_clearing' as const,
@@ -297,28 +289,13 @@ export async function processPaymentWebhook(input: {
             creditMinor: 0,
             description: `Customer payment captured (${event.providerOrderId})`,
           },
-          ...(talentPayableMinor > 0
-            ? [
-                {
-                  accountCode: 'talent_payable' as const,
-                  entryType: 'talent_payable_accrual',
-                  debitMinor: 0,
-                  creditMinor: talentPayableMinor,
-                  description: `Talent payable allocated from payment (${event.providerOrderId})`,
-                },
-              ]
-            : []),
-          ...(platformFeeMinor > 0
-            ? [
-                {
-                  accountCode: 'platform_fee_revenue' as const,
-                  entryType: 'platform_fee_allocation',
-                  debitMinor: 0,
-                  creditMinor: platformFeeMinor,
-                  description: `Platform commission allocated (${feeConfig.default} bps)`,
-                },
-              ]
-            : []),
+          {
+            accountCode: 'escrow_holding' as const,
+            entryType: 'escrow_deposit',
+            debitMinor: 0,
+            creditMinor: capturedAmount,
+            description: `Full payment held in escrow (${event.providerOrderId})`,
+          },
         ];
 
         await postJournalEntries(client, {
@@ -348,12 +325,21 @@ export async function processPaymentWebhook(input: {
           await client.query(
             `UPDATE bookings
              SET booking_status = $2,
-                 platform_fee_minor = $3,
+                 payment_status = 'paid',
                  payment_confirmed_at = now(),
-                 talent_response_deadline_at = $4
+                 talent_response_deadline_at = $3
              WHERE id = $1`,
-            [booking.id, nextDbStatus, platformFeeMinor, deadlineAt],
+            [booking.id, nextDbStatus, deadlineAt],
           );
+
+          if (alreadyAcceptedByTalent) {
+            await client.query(
+              `UPDATE talent_availability_blocks
+               SET block_type = 'booking_confirmed'
+               WHERE reference_id = $1 AND block_type = 'booking_hold'`,
+              [booking.id],
+            );
+          }
 
           await insertBookingStatusHistory(client, {
             bookingId: booking.id,

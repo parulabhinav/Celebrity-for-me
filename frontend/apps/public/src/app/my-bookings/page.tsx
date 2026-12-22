@@ -3,7 +3,7 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ProtectedRoute } from '@cfm/api/ProtectedRoute';
 import { GlassCard } from '@cfm/ui/GlassCard';
 import {
@@ -11,6 +11,7 @@ import {
   BookingStatusTimeline,
 } from '@cfm/ui/BookingStatusTimeline';
 import {
+  cancelMyBooking,
   getBookingById,
   listDiscoveryTalents,
   listMyBookings,
@@ -44,6 +45,23 @@ function BookingHistoryCard({
   talentName: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const queryClient = useQueryClient();
+
+  const cancelMutation = useMutation({
+    mutationFn: () => cancelMyBooking(booking.id, 'Cancelled by customer'),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['my-bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['booking-detail', booking.id] });
+      void queryClient.invalidateQueries({ queryKey: ['public-talent-availability'] });
+    },
+  });
+
+  const canCancel = [
+    'awaiting_talent_response',
+    'pending_payment',
+    'awaiting_payment',
+    'accepted',
+  ].includes(booking.bookingStatus);
 
   const { data: detail, isLoading } = useQuery({
     queryKey: ['booking-detail', booking.id],
@@ -136,6 +154,25 @@ function BookingHistoryCard({
           >
             Session Room
           </Link>
+
+          {canCancel && (
+            <button
+              type="button"
+              disabled={cancelMutation.isPending}
+              onClick={() => {
+                if (
+                  typeof window !== 'undefined' &&
+                  !window.confirm(`Cancel booking ${booking.bookingReference}?`)
+                ) {
+                  return;
+                }
+                cancelMutation.mutate();
+              }}
+              className="px-4 py-2.5 rounded-full bg-error-container text-on-error-container hover:bg-error hover:text-white font-label-md text-label-md font-bold transition-colors disabled:opacity-50"
+            >
+              {cancelMutation.isPending ? 'Cancelling...' : 'Cancel Booking'}
+            </button>
+          )}
 
           <button
             type="button"

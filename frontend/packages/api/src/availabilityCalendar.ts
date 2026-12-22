@@ -1,11 +1,14 @@
 import type { AvailabilityBlock, AvailabilityRule } from './portal';
 
+export type AvailabilityWindowMode = 'ROLLING_7_DAYS' | 'NEXT_MON_SUN';
+
 export interface NextWeekWindow {
+  mode?: AvailabilityWindowMode;
   todayIso: string;
-  weekStartDate: string; // Next Monday (YYYY-MM-DD)
-  weekEndDate: string; // Next Sunday (YYYY-MM-DD)
+  weekStartDate: string; // Window start (YYYY-MM-DD, >= tomorrow)
+  weekEndDate: string; // Window end (YYYY-MM-DD)
   label: string;
-  dates: string[]; // 7 YYYY-MM-DD dates Monday..Sunday
+  dates: string[]; // 7 YYYY-MM-DD bookable dates
 }
 
 export interface ExpandedCalendarSlot {
@@ -41,18 +44,24 @@ export function addDaysIso(dateIso: string, days: number): string {
 }
 
 /**
- * Computes the next publishable Monday-to-Sunday window:
- * - If today is Monday, next Monday is 7 days away.
- * - If today is Sunday, next Monday is tomorrow (1 day away).
+ * Computes the 7-day future availability window:
+ * - ROLLING_7_DAYS (default): tomorrow through tomorrow + 6 days (e.g. Tue 22 Dec -> Wed 23 Dec .. Tue 29 Dec).
+ * - NEXT_MON_SUN: upcoming Monday through Sunday.
  */
 export function getNextWeekWindow(
   now: Date = new Date(),
   timeZone = 'Asia/Kolkata',
+  mode: AvailabilityWindowMode = 'ROLLING_7_DAYS',
 ): NextWeekWindow {
   const todayIso = getDateIsoInTimezone(now, timeZone);
-  const dow = new Date(`${todayIso}T12:00:00Z`).getUTCDay();
-  const daysUntilNextMonday = dow === 0 ? 1 : 8 - dow;
-  const weekStartDate = addDaysIso(todayIso, daysUntilNextMonday);
+  let weekStartDate: string;
+  if (mode === 'NEXT_MON_SUN') {
+    const dow = new Date(`${todayIso}T12:00:00Z`).getUTCDay();
+    const daysUntilNextMonday = dow === 0 ? 1 : 8 - dow;
+    weekStartDate = addDaysIso(todayIso, daysUntilNextMonday);
+  } else {
+    weekStartDate = addDaysIso(todayIso, 1);
+  }
   const weekEndDate = addDaysIso(weekStartDate, 6);
 
   const dates: string[] = [];
@@ -70,6 +79,7 @@ export function getNextWeekWindow(
   const sunLabel = fmtShort.format(new Date(`${weekEndDate}T12:00:00Z`));
 
   return {
+    mode,
     todayIso,
     weekStartDate,
     weekEndDate,

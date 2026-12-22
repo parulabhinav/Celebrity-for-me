@@ -115,13 +115,16 @@ export async function evaluatePayoutEligibilityInTx(
       failedChecks.push('TALENT_UNVERIFIED');
     }
 
-    const bankRes = await client.query<{ id: string }>(
-      `SELECT id FROM payout_bank_accounts
-       WHERE talent_account_id = $1 AND verification_status = 'verified' AND is_primary = true
-       LIMIT 1`,
+    const bankRows = await client.query<{ verification_status: string; is_primary: boolean }>(
+      `SELECT verification_status, is_primary
+       FROM payout_bank_accounts
+       WHERE talent_account_id = $1`,
       [booking.talent_account_id],
     );
-    if (bankRes.rows.length === 0) {
+    const hasVerifiedPrimaryBank = bankRows.rows.some(
+      (r) => r.verification_status === 'verified' && r.is_primary,
+    );
+    if (!hasVerifiedPrimaryBank) {
       failedChecks.push('PAYOUT_BANK_NOT_VERIFIED');
     }
 

@@ -34,22 +34,32 @@ export default function PortalSettingsPage() {
   });
 
   const [holderName, setHolderName] = useState('');
+  const [bankName, setBankName] = useState('');
   const [ifscCode, setIfscCode] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [isPrimary, setIsPrimary] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const hasVerifiedPrimaryBank = bankAccounts.some(
+    (b) => b.isPrimary && b.verificationStatus === 'verified',
+  );
+
   const addBankMutation = useMutation({
     mutationFn: () =>
       createPayoutBankAccount({
         accountHolderName: holderName.trim(),
+        ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
         ifscCode: ifscCode.trim().toUpperCase(),
         accountNumber: accountNumber.trim(),
         isPrimary,
       }),
     onSuccess: () => {
-      setFeedback({ type: 'success', text: 'Settlement bank account added securely.' });
+      setFeedback({
+        type: 'success',
+        text: 'Settlement bank account added. Pending Admin verification before payout release.',
+      });
       setHolderName('');
+      setBankName('');
       setIfscCode('');
       setAccountNumber('');
       queryClient.invalidateQueries({ queryKey: ['portal-bank-accounts'] });
@@ -94,12 +104,21 @@ export default function PortalSettingsPage() {
         </div>
       )}
 
+      {!isLoading && !hasVerifiedPrimaryBank && (
+        <div className="p-space-md rounded-xl bg-secondary-container/60 border border-secondary/35 text-xs text-on-surface flex items-center gap-2 font-medium">
+          <span className="material-symbols-outlined text-secondary">warning</span>
+          <span>
+            Add and verify bank details to receive payout. Once saved, an administrator approves your primary bank account.
+          </span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
         {/* Bank Accounts List */}
         <div className="lg:col-span-7 space-y-space-md">
           <GlassCard className="p-space-lg border border-outline-variant/25 space-y-space-md">
             <h2 className="font-display text-xl font-bold text-on-surface">
-              Verified Settlement Bank Accounts
+              Payout Bank Accounts
             </h2>
             {isLoading ? (
               <p className="text-sm text-on-surface-variant">Loading payout bank accounts...</p>
@@ -115,10 +134,21 @@ export default function PortalSettingsPage() {
                     className="p-4 rounded-lg bg-surface-container-low/70 border border-outline-variant/25 flex flex-wrap items-center justify-between gap-3"
                   >
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <p className="font-display text-base font-bold text-on-surface">
                           {bank.accountHolderName}
                         </p>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            bank.verificationStatus === 'verified'
+                              ? 'bg-primary-fixed text-on-primary-fixed'
+                              : bank.verificationStatus === 'rejected'
+                                ? 'bg-error-container text-on-error-container'
+                                : 'bg-secondary-fixed text-on-secondary-fixed'
+                          }`}
+                        >
+                          {bank.verificationStatus}
+                        </span>
                         {bank.isPrimary && (
                           <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary text-[10px] font-bold uppercase">
                             Primary
@@ -126,7 +156,7 @@ export default function PortalSettingsPage() {
                         )}
                       </div>
                       <p className="text-xs font-mono text-on-surface-variant mt-0.5">
-                        A/C •••• {bank.accountNumberLast4} • IFSC: {bank.ifscCode}
+                        {bank.bankName ? `${bank.bankName} • ` : ''}A/C •••• {bank.accountNumberLast4} • IFSC: {bank.ifscCode}
                       </p>
                     </div>
                     {!bank.isPrimary && (
@@ -136,7 +166,7 @@ export default function PortalSettingsPage() {
                         onClick={() => setPrimaryMutation.mutate(bank.id)}
                         className="px-3.5 py-1.5 rounded-full bg-surface-container-high hover:bg-secondary hover:text-on-secondary text-xs font-bold transition-colors"
                       >
-                        Set Primary
+                        Set as Primary
                       </button>
                     )}
                   </div>
@@ -188,6 +218,18 @@ export default function PortalSettingsPage() {
                   value={holderName}
                   onChange={(e) => setHolderName(e.target.value)}
                   placeholder="GMB Entertainment Pvt Ltd"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/40 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-on-surface-variant mb-1">
+                  Bank Name (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  placeholder="HDFC Bank / ICICI Bank"
                   className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/40 text-sm"
                 />
               </div>

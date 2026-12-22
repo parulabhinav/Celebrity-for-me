@@ -119,6 +119,7 @@ export interface PortalTalentAvailabilityResponse {
 export interface PayoutBankAccount {
   id: string;
   accountHolderName: string;
+  bankName?: string | null;
   ifscCode: string;
   accountNumberLast4: string;
   verificationStatus: string;
@@ -435,6 +436,17 @@ export async function rejectTalentBooking(
   return res.data.booking;
 }
 
+export async function completeTalentBooking(
+  bookingId: string,
+  notes?: string,
+): Promise<BookingRecord> {
+  const res = await apiClient.post<{ booking: BookingRecord }>(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/complete`,
+    notes ? { notes } : {},
+  );
+  return res.data.booking;
+}
+
 export async function deliverTalentBooking(
   bookingId: string,
   input: {
@@ -463,6 +475,7 @@ export async function listPayoutBankAccounts(): Promise<PayoutBankAccount[]> {
 
 export async function createPayoutBankAccount(input: {
   accountHolderName: string;
+  bankName?: string;
   ifscCode: string;
   accountNumber: string;
   isPrimary?: boolean;

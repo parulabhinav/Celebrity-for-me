@@ -59,9 +59,13 @@ export interface BookingRecord {
   awaitingPaymentAfterAccept?: boolean;
   flowMode?: 'PAY_FIRST' | 'ACCEPT_FIRST';
   payoutEligibilityStatus: string;
+  paymentStatus?: string;
   subtotalAmountMinor: number;
   platformFeeMinor: number;
   taxAmountMinor: number;
+  netPayoutMinor?: number;
+  commissionPercent?: number;
+  gstPercentOnCommission?: number;
   totalAmountMinor: number;
   currency: string;
   paymentConfirmedAt: string | null;
@@ -231,6 +235,17 @@ export async function listMyBookings(): Promise<BookingRecord[]> {
 export async function getBookingById(bookingId: string): Promise<BookingRecord> {
   const res = await apiClient.get<{ booking: BookingRecord }>(
     `/api/v1/bookings/${encodeURIComponent(bookingId)}`,
+  );
+  return res.data.booking;
+}
+
+export async function cancelMyBooking(
+  bookingId: string,
+  reason = 'Cancelled by customer',
+): Promise<BookingRecord> {
+  const res = await apiClient.post<{ booking: BookingRecord }>(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/cancel`,
+    { reason },
   );
   return res.data.booking;
 }

@@ -138,7 +138,7 @@ export function TalentBookingView({ slug }: { slug: string }) {
     retry: false,
   });
 
-  const isAcceptFirst = bookingConfig?.bookingFlowMode === 'ACCEPT_FIRST';
+  const isAcceptFirst = bookingConfig?.bookingFlowMode !== 'PAY_FIRST';
 
   const { data: availabilityData, isLoading: loadingAvailability } = useQuery({
     queryKey: ['public-talent-availability', talent?.id],
@@ -330,6 +330,9 @@ export function TalentBookingView({ slug }: { slug: string }) {
         return;
       }
       if (err instanceof ApiClientError) {
+        if (err.status === 409) {
+          void queryClient.invalidateQueries({ queryKey: ['public-talent-availability', talent.id] });
+        }
         setBookingError(`${err.message} (${err.code})`);
       } else if (err instanceof Error) {
         setBookingError(err.message);
@@ -766,10 +769,10 @@ export function TalentBookingView({ slug }: { slug: string }) {
                       <span className="w-5 h-5 rounded-full bg-secondary/15 text-secondary flex items-center justify-center font-label-caps text-label-caps">
                         2
                       </span>
-                      Select Next-Week Date &amp; Availability Slot
+                      Select Date &amp; Availability Slot
                     </label>
                     <span className="font-label-caps text-label-caps text-primary font-bold">
-                      Next Week ({nextWeekWindow.label})
+                      Bookable Window ({nextWeekWindow.label})
                     </span>
                   </div>
 
@@ -1155,8 +1158,8 @@ export function TalentBookingView({ slug }: { slug: string }) {
                         : !isAuthenticated
                           ? 'Sign In & Submit Booking Request'
                           : isAcceptFirst
-                            ? 'Send Booking Request (Pay After Acceptance)'
-                            : 'Submit Booking Request & Pay Mock Escrow'}
+                            ? 'Submit Booking Request (No Payment Required Now)'
+                            : 'Submit Booking Request'}
                     </span>
                     <span className="material-symbols-outlined text-xl">arrow_forward</span>
                   </button>
@@ -1233,7 +1236,9 @@ export function TalentBookingView({ slug }: { slug: string }) {
                       to persist a live booking in PostgreSQL.
                     </>
                   ) : dispatchedBooking.isAcceptFirst ? (
-                    <>Request sent. Wait for celebrity acceptance before payment.</>
+                    <>
+                      Request sent to celebrity. You will be asked to pay only after the celebrity accepts.
+                    </>
                   ) : (
                     <>
                       Current state:{' '}

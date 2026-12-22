@@ -11,6 +11,7 @@ import { MinimalPortalFooter } from '@cfm/ui/ShellPrimitives';
 const ADMIN_NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { href: '/verifications', label: 'Verifications', icon: 'verified_user' },
+  { href: '/payout-banks', label: 'Payout Banks', icon: 'account_balance_wallet' },
   { href: '/disputes', label: 'Disputes', icon: 'gavel' },
   { href: '/ledger', label: 'Ledger', icon: 'account_balance' },
   { href: '/config', label: 'Config', icon: 'tune' },

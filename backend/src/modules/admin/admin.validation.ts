@@ -23,6 +23,19 @@ export const verificationDecisionSchema = z
   })
   .strict();
 
+export const payoutBanksQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z.enum(['pending', 'verified', 'rejected']).optional(),
+});
+
+export const payoutBankDecisionSchema = z
+  .object({
+    decision: z.enum(['approve', 'reject']),
+    notes: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
 export const updateConfigSchema = z
   .object({
     value: z.unknown(),

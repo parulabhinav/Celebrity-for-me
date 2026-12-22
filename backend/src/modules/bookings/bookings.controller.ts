@@ -84,6 +84,19 @@ export async function deliver(req: Request, res: Response, next: NextFunction): 
   }
 }
 
+export async function complete(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const booking = await service.completeBooking(
+      req.context.actor!.userId,
+      String(req.params['id'] ?? ''),
+      req.body?.notes,
+    );
+    res.status(200).json(success({ booking }, { requestId: req.context.requestId }));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function inspectApprove(
   req: Request,
   res: Response,

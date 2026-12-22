@@ -149,6 +149,61 @@ export async function getBookingLedger(bookingId: string): Promise<BookingLedger
   return res.data.ledger;
 }
 
+export interface PlatformConfigItem {
+  key: string;
+  value: unknown;
+  description: string | null;
+  updatedAt: string;
+}
+
+export interface AdminPayoutBankItem {
+  id: string;
+  talentAccountId: string;
+  legalName: string;
+  userEmail: string | null;
+  accountHolderName: string;
+  bankName: string | null;
+  ifscCode: string;
+  accountNumberLast4: string;
+  providerBeneficiaryId: string;
+  verificationStatus: 'pending' | 'verified' | 'rejected';
+  isPrimary: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function listPlatformConfigs(): Promise<PlatformConfigItem[]> {
+  const res = await apiClient.get<{ configs: PlatformConfigItem[] }>('/api/v1/admin/config');
+  return res.data.configs;
+}
+
+export async function listAdminPayoutBanks(params?: {
+  page?: number;
+  limit?: number;
+  status?: string;
+}): Promise<PaginatedEnvelope<AdminPayoutBankItem>> {
+  const search = new URLSearchParams();
+  if (params?.page) search.set('page', String(params.page));
+  if (params?.limit) search.set('limit', String(params.limit));
+  if (params?.status && params.status !== 'all') search.set('status', params.status);
+  const qs = search.toString();
+  const res = await apiClient.get<AdminPayoutBankItem[]>(
+    `/api/v1/admin/payout-banks${qs ? `?${qs}` : ''}`,
+  );
+  return res as unknown as PaginatedEnvelope<AdminPayoutBankItem>;
+}
+
+export async function decideAdminPayoutBank(
+  bankAccountId: string,
+  input: { decision: 'approve' | 'reject'; notes?: string },
+): Promise<AdminPayoutBankItem> {
+  const res = await apiClient.post<{ bankAccount: AdminPayoutBankItem }>(
+    `/api/v1/admin/payout-banks/${encodeURIComponent(bankAccountId)}/decision`,
+    input,
+  );
+  return res.data.bankAccount;
+}
+
 export async function updatePlatformConfig(key: string, value: unknown) {
   const res = await apiClient.patch<{
     config: {

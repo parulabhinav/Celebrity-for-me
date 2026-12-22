@@ -15,6 +15,7 @@ import { hasAdminRole } from '@cfm/api/ProtectedRoute';
 import { getBookingById } from '@cfm/api/bookings';
 import {
   acceptTalentBooking,
+  completeTalentBooking,
   deliverTalentBooking,
   getOwnTalentAccount,
   listAccessibleTalentProfiles,
@@ -116,6 +117,24 @@ export default function PortalBookingDetailPage() {
       setFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Unable to submit deliverable.',
+      });
+    },
+  });
+
+  const completeMutation = useMutation({
+    mutationFn: () => completeTalentBooking(bookingId, 'Completed via Talent Booking Detail'),
+    onSuccess: (updated) => {
+      setFeedback({
+        type: 'success',
+        text: `Booking marked completed! Payout calculated and eligibility is ${updated.payoutEligibilityStatus}.`,
+      });
+      queryClient.invalidateQueries({ queryKey: ['portal-booking-detail', bookingId] });
+      queryClient.invalidateQueries({ queryKey: ['portal-bookings'] });
+    },
+    onError: (err: unknown) => {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to complete booking.',
       });
     },
   });
@@ -226,6 +245,62 @@ export default function PortalBookingDetailPage() {
                   >
                     {rejectMutation.isPending ? 'Declining...' : 'Reject Booking'}
                   </button>
+                </div>
+              )}
+
+              {['accepted', 'in_progress'].includes(booking.bookingStatus) && (
+                <div className="pt-3 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/20">
+                  <span className="text-xs text-on-surface-variant">
+                    Ready to close this engagement and calculate commission + GST payout?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={completeMutation.isPending}
+                    onClick={() => completeMutation.mutate()}
+                    className="px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-bold shadow-md disabled:opacity-50"
+                  >
+                    {completeMutation.isPending ? 'Completing & Calculating Payout...' : 'Mark Completed'}
+                  </button>
+                </div>
+              )}
+
+              {booking.bookingStatus === 'completed' && (
+                <div className="p-3.5 rounded-lg bg-primary-fixed/40 border border-primary/20 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <p className="text-on-surface-variant">Gross Amount</p>
+                    <p className="font-bold text-on-surface">
+                      {formatInr(Math.round(booking.totalAmountMinor / 100))}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-on-surface-variant">
+                      Commission ({booking.commissionPercent ?? 10}%)
+                    </p>
+                    <p className="font-bold text-error">
+                      − {formatInr(Math.round(booking.platformFeeMinor / 100))}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-on-surface-variant">
+                      GST ({booking.gstPercentOnCommission ?? 18}%)
+                    </p>
+                    <p className="font-bold text-error">
+                      − {formatInr(Math.round(booking.taxAmountMinor / 100))}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-on-surface-variant">Net Payout</p>
+                    <p className="font-bold text-primary">
+                      {formatInr(
+                        Math.round(
+                          ((booking.netPayoutMinor && booking.netPayoutMinor > 0
+                            ? booking.netPayoutMinor
+                            : booking.totalAmountMinor - booking.platformFeeMinor - booking.taxAmountMinor) /
+                            100),
+                        ),
+                      )}
+                    </p>
+                  </div>
                 </div>
               )}
 

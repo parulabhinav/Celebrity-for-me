@@ -8,7 +8,7 @@ import {
 import { BookingState, fromDbBookingStatus, validateBookingTransition } from '../bookings/bookingStateMachine.js';
 import { notifyUserEmail } from '../notifications/notification.service.js';
 import { getActivePaymentProvider } from '../payments/payment.service.js';
-import { evaluatePayoutEligibilityInTx } from '../payouts/payoutEligibility.service.js';
+import { settleBookingCompletionInTx } from '../payouts/completionSettlement.service.js';
 import { initiateFullRefundForBookingInTx } from '../refunds/refund.service.js';
 
 export interface BackgroundJobRow {
@@ -77,6 +77,12 @@ async function expireOverdueBookingsInTx(
       locked.id,
       nextDbStatus,
     ]);
+
+    await client.query(
+      `DELETE FROM talent_availability_blocks
+       WHERE reference_id = $1 AND block_type IN ('booking_hold', 'booking_confirmed')`,
+      [locked.id],
+    );
 
     await insertBookingStatusHistory(client, {
       bookingId: locked.id,
@@ -238,7 +244,7 @@ async function autoClearExpiredInspectionsInTx(client: PoolClient): Promise<numb
         metadata: { inspectionId: insp.id },
       });
 
-      await evaluatePayoutEligibilityInTx(client, lockedBooking.id);
+      await settleBookingCompletionInTx(client, lockedBooking.id);
     }
 
     clearedCount++;

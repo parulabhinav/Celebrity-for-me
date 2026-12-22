@@ -9,6 +9,7 @@ import { createReviewSchema } from '../reviews/reviews.validation.js';
 import * as controller from './bookings.controller.js';
 import {
   bookingReasonSchema,
+  completeBookingSchema,
   createBookingSchema,
   createChangeOrderSchema,
   deliverBookingSchema,
@@ -33,6 +34,7 @@ export function createBookingsRouter(): Router {
   router.post('/:id/reject', validateBody(bookingReasonSchema), controller.reject);
   router.post('/:id/cancel', validateBody(bookingReasonSchema), controller.cancel);
   router.post('/:id/deliver', validateBody(deliverBookingSchema), controller.deliver);
+  router.post('/:id/complete', validateBody(completeBookingSchema), controller.complete);
   router.post(
     '/:id/inspect/approve',
     validateBody(inspectDecisionSchema),

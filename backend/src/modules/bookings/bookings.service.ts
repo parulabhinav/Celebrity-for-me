@@ -14,6 +14,7 @@ import { getConfigInt, getConfigJson, getOptionalConfigJson } from '../platform-
 import { enqueueJob } from '../jobs/jobRunner.js';
 import { notifyUserEmail } from '../notifications/notification.service.js';
 import { createOrderForBookingInTx, getActivePaymentProvider } from '../payments/payment.service.js';
+import { settleBookingCompletionInTx } from '../payouts/completionSettlement.service.js';
 import {
   initiateFullRefundForBookingInTx,
   initiatePartialRefundForBookingInTx,
@@ -29,6 +30,7 @@ import {
 import {
   evaluateDateAvailability,
   getNextWeekWindow,
+  zonedTimeToEpochMs,
   type AvailabilityBlockRecord,
   type AvailabilityRuleRecord,
 } from '../catalog/nextWeekWindow.js';
@@ -46,8 +48,10 @@ function generateBookingRef(): string {
 }
 
 function getBookingFlowMode(): 'PAY_FIRST' | 'ACCEPT_FIRST' {
-  const raw = (process.env.BOOKING_FLOW_MODE ?? env.BOOKING_FLOW_MODE ?? 'PAY_FIRST').trim().toUpperCase();
-  return raw === 'ACCEPT_FIRST' ? 'ACCEPT_FIRST' : 'PAY_FIRST';
+  const raw = (process.env.BOOKING_FLOW_MODE ?? env.BOOKING_FLOW_MODE ?? 'ACCEPT_FIRST')
+    .trim()
+    .toUpperCase();
+  return raw === 'PAY_FIRST' ? 'PAY_FIRST' : 'ACCEPT_FIRST';
 }
 
 function formatDateOnly(val: Date | string | null | undefined): string | null {
@@ -79,9 +83,19 @@ function mapBooking(row: repo.BookingRow) {
     awaitingPaymentAfterAccept: isPostAcceptancePayment,
     flowMode,
     payoutEligibilityStatus: row.payout_eligibility_status,
+    paymentStatus:
+      row.payment_status ??
+      (row.payment_confirmed_at
+        ? 'paid'
+        : row.booking_status === 'pending_payment'
+          ? 'pending'
+          : 'not_required'),
     subtotalAmountMinor: Number(row.subtotal_amount_minor),
     platformFeeMinor: Number(row.platform_fee_minor),
     taxAmountMinor: Number(row.tax_amount_minor),
+    netPayoutMinor: Number(row.net_payout_minor ?? '0'),
+    commissionPercent: Number(row.commission_percent ?? '10'),
+    gstPercentOnCommission: Number(row.gst_percent_on_commission ?? '18'),
     totalAmountMinor: Number(row.total_amount_minor),
     currency: row.currency,
     paymentConfirmedAt: row.payment_confirmed_at,
@@ -213,6 +227,11 @@ async function lazilyExpireIfPastDeadline(
       actorRole: 'system',
       reason: 'Talent response deadline elapsed (lazy expiration check)',
     });
+    await client.query(
+      `DELETE FROM talent_availability_blocks
+       WHERE reference_id = $1 AND block_type IN ('booking_hold', 'booking_confirmed')`,
+      [expiredBooking.id],
+    );
     const capturedRes = await client.query<{ id: string }>(
       `SELECT id FROM payments WHERE booking_id = $1 AND status = 'captured' LIMIT 1`,
       [expiredBooking.id],
@@ -506,6 +525,27 @@ export async function createBooking(
 
       if (input.requestedSlotStart) {
         const normalizedStart = input.requestedSlotStart.slice(0, 5);
+        const conflictCheck = await client.query<{ id: string }>(
+          `SELECT id FROM bookings
+           WHERE talent_profile_id = $1
+             AND requested_date = $2::date
+             AND requested_slot_start = $3
+             AND booking_status IN (
+               'awaiting_talent_response',
+               'pending_payment',
+               'accepted',
+               'in_progress',
+               'delivered',
+               'under_inspection',
+               'completed'
+             )
+           LIMIT 1`,
+          [input.talentProfileId, input.requestedDate, normalizedStart],
+        );
+        if (conflictCheck.rows.length > 0) {
+          throw new ConflictError('Slot already taken.');
+        }
+
         const matchingSlot = dateAvailability.slots.find(
           (slot) => slot.startTimeLocal === normalizedStart,
         );
@@ -609,45 +649,56 @@ export async function createBooking(
 
     const initialStatus =
       flowMode === 'ACCEPT_FIRST' ? 'awaiting_talent_response' : 'pending_payment';
+    const initialPaymentStatus = flowMode === 'ACCEPT_FIRST' ? 'not_required' : 'pending';
     const acceptFirstHours = flowMode === 'ACCEPT_FIRST' ? deadlineHours : null;
 
-    const insertRes = await client.query<repo.BookingRow>(
-      `INSERT INTO bookings (
-         booking_reference, customer_profile_id, talent_profile_id, talent_account_id,
-         offering_id, service_id, service_code, quote_id,
-         booking_status, payout_eligibility_status,
-         subtotal_amount_minor, total_amount_minor, currency,
-         talent_response_deadline_at, requested_date, requested_slot_start, requested_slot_end,
-         created_by_user_id
-       ) VALUES (
-         $1, $2, $3, $4,
-         $5, $6, $7, $8,
-         $9, 'not_eligible',
-         $10, $10, $11,
-         CASE WHEN $12::int IS NOT NULL THEN now() + make_interval(hours => $12::int) ELSE NULL END,
-         $13::date, $14, $15,
-         $16
-       ) RETURNING *`,
-      [
-        generateBookingRef(),
-        input.customerProfileId,
-        input.talentProfileId,
-        offering.talent_account_id,
-        offering.offering_id,
-        offering.service_id,
-        input.serviceCode,
-        input.quoteId ?? null,
-        initialStatus,
-        subtotalMinor,
-        currency,
-        acceptFirstHours,
-        input.requestedDate ?? null,
-        input.requestedSlotStart ? input.requestedSlotStart.slice(0, 5) : null,
-        input.requestedSlotEnd ? input.requestedSlotEnd.slice(0, 5) : null,
-        actorUserId,
-      ],
-    );
-    const booking = insertRes.rows[0]!;
+    let booking: repo.BookingRow;
+    try {
+      const insertRes = await client.query<repo.BookingRow>(
+        `INSERT INTO bookings (
+           booking_reference, customer_profile_id, talent_profile_id, talent_account_id,
+           offering_id, service_id, service_code, quote_id,
+           booking_status, payment_status, payout_eligibility_status,
+           subtotal_amount_minor, total_amount_minor, currency,
+           talent_response_deadline_at, requested_date, requested_slot_start, requested_slot_end,
+           created_by_user_id
+         ) VALUES (
+           $1, $2, $3, $4,
+           $5, $6, $7, $8,
+           $9, $10, 'not_eligible',
+           $11, $11, $12,
+           CASE WHEN $13::int IS NOT NULL THEN now() + make_interval(hours => $13::int) ELSE NULL END,
+           $14::date, $15, $16,
+           $17
+         ) RETURNING *`,
+        [
+          generateBookingRef(),
+          input.customerProfileId,
+          input.talentProfileId,
+          offering.talent_account_id,
+          offering.offering_id,
+          offering.service_id,
+          input.serviceCode,
+          input.quoteId ?? null,
+          initialStatus,
+          initialPaymentStatus,
+          subtotalMinor,
+          currency,
+          acceptFirstHours,
+          input.requestedDate ?? null,
+          input.requestedSlotStart ? input.requestedSlotStart.slice(0, 5) : null,
+          input.requestedSlotEnd ? input.requestedSlotEnd.slice(0, 5) : null,
+          actorUserId,
+        ],
+      );
+      booking = insertRes.rows[0]!;
+    } catch (err) {
+      const pgErr = err as { code?: string; constraint?: string };
+      if (pgErr?.code === '23505') {
+        throw new ConflictError('Slot already taken.');
+      }
+      throw err;
+    }
 
     if (input.serviceCode === 'personal_video_shoutout') {
       const s = input.shoutoutDetails!;
@@ -892,9 +943,11 @@ export async function acceptBooking(actorUserId: string, bookingId: string) {
       actorUserId,
       actorRole,
       reason: needsPaymentAfterAccept
-        ? 'Talent accepted booking; awaiting customer payment'
+        ? 'Celebrity accepted. Please complete payment to confirm.'
         : 'Talent accepted booking',
-      extraSetSql: 'talent_responded_at = now()',
+      extraSetSql: needsPaymentAfterAccept
+        ? "talent_responded_at = now(), payment_status = 'pending'"
+        : 'talent_responded_at = now()',
     });
 
     let paymentOrder: Awaited<ReturnType<typeof createOrderForBookingInTx>> | null = null;
@@ -905,6 +958,32 @@ export async function acceptBooking(actorUserId: string, bookingId: string) {
         amountMinor: Number(updated.total_amount_minor),
         currency: updated.currency,
       });
+    }
+
+    // Lock the requested calendar slot inside talent_availability_blocks on acceptance
+    const acceptedDateIso = formatDateOnly(updated.requested_date);
+    if (acceptedDateIso && updated.requested_slot_start) {
+      const slotStart = updated.requested_slot_start.slice(0, 5);
+      const startMs = zonedTimeToEpochMs(acceptedDateIso, `${slotStart}:00`, 'Asia/Kolkata');
+      let endMs = updated.requested_slot_end
+        ? zonedTimeToEpochMs(acceptedDateIso, `${updated.requested_slot_end.slice(0, 5)}:00`, 'Asia/Kolkata')
+        : startMs + 30 * 60 * 1000;
+      if (endMs <= startMs) {
+        endMs = startMs + 30 * 60 * 1000;
+      }
+      await client.query(
+        `INSERT INTO talent_availability_blocks (
+           talent_profile_id, block_type, reference_id, start_at, end_at, reason
+         ) VALUES ($1, 'booking_hold', $2, $3::timestamptz, $4::timestamptz, $5)
+         ON CONFLICT DO NOTHING`,
+        [
+          updated.talent_profile_id,
+          updated.id,
+          new Date(startMs).toISOString(),
+          new Date(endMs).toISOString(),
+          `Reserved by booking ${updated.booking_reference}`,
+        ],
+      );
     }
 
     const custUser = await client.query<{ user_id: string }>(
@@ -918,7 +997,7 @@ export async function acceptBooking(actorUserId: string, bookingId: string) {
           eventType: needsPaymentAfterAccept ? 'BOOKING_ACCEPTED_PAYMENT_REQUIRED' : 'BOOKING_ACCEPTED',
           title: `Booking ${updated.booking_reference} accepted`,
           body: needsPaymentAfterAccept
-            ? `Your booking ${updated.booking_reference} was accepted by the talent. Complete payment to confirm your session.`
+            ? 'Celebrity accepted. Please complete payment to confirm.'
             : `Your booking ${updated.booking_reference} has been accepted by the talent.`,
           payload: { bookingId: updated.id },
         },
@@ -979,6 +1058,12 @@ export async function rejectBooking(actorUserId: string, bookingId: string, reas
       reason: reason ?? 'Talent rejected booking',
       extraSetSql: 'talent_responded_at = now()',
     });
+
+    await client.query(
+      `DELETE FROM talent_availability_blocks
+       WHERE reference_id = $1 AND block_type IN ('booking_hold', 'booking_confirmed')`,
+      [updated.id],
+    );
 
     const capturedPay = await client.query<{ id: string }>(
       `SELECT id FROM payments WHERE booking_id = $1 AND status = 'captured' LIMIT 1`,
@@ -1057,15 +1142,24 @@ export async function cancelBooking(actorUserId: string, bookingId: string, reas
       client,
     );
 
+    const effectiveReason =
+      reason?.trim() || (actorRole === 'customer' ? 'Cancelled by customer' : 'Booking cancelled');
+
     const updated = await applyTransitionInTx(client, {
       booking,
       toState: BookingState.CANCELLED,
       actorUserId,
       actorRole,
-      reason: reason ?? 'Booking cancelled',
+      reason: effectiveReason,
       extraSetSql: 'cancelled_at = now(), cancellation_reason = $3',
-      extraParams: [reason ?? null],
+      extraParams: [effectiveReason],
     });
+
+    await client.query(
+      `DELETE FROM talent_availability_blocks
+       WHERE reference_id = $1 AND block_type IN ('booking_hold', 'booking_confirmed')`,
+      [updated.id],
+    );
 
     const provider = getActivePaymentProvider();
     let refund: { refundId: string; amountMinor: number } | null = null;
@@ -1279,6 +1373,141 @@ export async function deliverBooking(
   });
 }
 
+export async function completeBooking(
+  actorUserId: string,
+  bookingId: string,
+  notes?: string,
+) {
+  assertUuid(bookingId);
+
+  return withTransaction(async (client) => {
+    const booking = await repo.findBookingByIdForUpdate(client, bookingId);
+    if (!booking) {
+      throw new NotFoundError('Booking not found');
+    }
+
+    const { actorRole } = await resolveBookingActor(
+      actorUserId,
+      booking,
+      'booking:upload_deliverable',
+      client,
+    );
+    if (actorRole !== 'talent' && actorRole !== 'manager') {
+      throw new ForbiddenError('Only the celebrity or an authorized manager can mark a booking completed');
+    }
+
+    if (booking.payment_confirmed_at === null) {
+      throw new BusinessRuleError(
+        'Cannot complete booking before customer payment is captured',
+        'PAYMENT_REQUIRED',
+      );
+    }
+
+    await applyTransitionInTx(client, {
+      booking,
+      toState: BookingState.COMPLETED,
+      actorUserId,
+      actorRole,
+      reason: notes?.trim() || 'Marked completed by celebrity',
+      extraSetSql: "completed_at = COALESCE(completed_at, now()), payout_eligibility_status = 'pending_clearance'",
+    });
+
+    // Ensure baseline completion deliverable & approved inspection audit rows exist
+    const delivCountRes = await client.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM booking_deliverables WHERE booking_id = $1`,
+      [booking.id],
+    );
+    if (Number(delivCountRes.rows[0]?.total ?? '0') === 0) {
+      const deliverableTypeMap: Record<string, string> = {
+        personal_video_shoutout: 'video_shoutout',
+        social_media_promotion: 'social_post_evidence',
+        brand_endorsement: 'endorsement_asset',
+        live_appearance_event: 'event_attendance_confirmation',
+      };
+      await client.query(
+        `INSERT INTO booking_deliverables (
+           booking_id, submitted_by_user_id, deliverable_type, notes, metadata_json
+         ) VALUES ($1, $2, $3, $4, '{"source":"celebrity_complete"}'::jsonb)`,
+        [
+          booking.id,
+          actorUserId,
+          deliverableTypeMap[booking.service_code] ?? 'video_shoutout',
+          notes?.trim() || 'Completed by celebrity',
+        ],
+      );
+    }
+
+    await client.query(
+      `UPDATE booking_milestones SET status = 'approved' WHERE booking_id = $1 AND status <> 'approved'`,
+      [booking.id],
+    );
+
+    const inspCountRes = await client.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM inspections WHERE booking_id = $1`,
+      [booking.id],
+    );
+    if (Number(inspCountRes.rows[0]?.total ?? '0') === 0) {
+      await client.query(
+        `INSERT INTO inspections (
+           booking_id, inspection_type, status, decided_by_user_id, decision_notes, decided_at
+         ) VALUES ($1, 'deliverable_review', 'approved', $2, $3, now())`,
+        [booking.id, actorUserId, notes?.trim() || 'Confirmed at completion'],
+      );
+    } else {
+      await client.query(
+        `UPDATE inspections
+         SET status = 'approved',
+             decided_by_user_id = COALESCE(decided_by_user_id, $2),
+             decided_at = COALESCE(decided_at, now())
+         WHERE booking_id = $1 AND status = 'pending'`,
+        [booking.id, actorUserId],
+      );
+    }
+
+    const payoutBreakdown = await settleBookingCompletionInTx(client, booking.id);
+    const refreshed = (await repo.findBookingByIdForUpdate(client, booking.id))!;
+
+    const partiesRes = await client.query<{ cust_user_id: string; talent_user_id: string }>(
+      `SELECT cp.user_id AS cust_user_id, ta.user_id AS talent_user_id
+       FROM bookings b
+       JOIN customer_profiles cp ON cp.id = b.customer_profile_id
+       JOIN talent_accounts ta ON ta.id = b.talent_account_id
+       WHERE b.id = $1`,
+      [booking.id],
+    );
+    const party = partiesRes.rows[0];
+    if (party) {
+      await notifyUserEmail(
+        {
+          userId: party.cust_user_id,
+          eventType: 'BOOKING_COMPLETED',
+          title: `Booking ${refreshed.booking_reference} completed`,
+          body: `Your booking ${refreshed.booking_reference} has been marked completed by the celebrity.`,
+          payload: { bookingId: refreshed.id },
+        },
+        client,
+      );
+      await notifyUserEmail(
+        {
+          userId: party.talent_user_id,
+          eventType: 'BOOKING_COMPLETED',
+          title: `Payout calculated for ${refreshed.booking_reference}`,
+          body: `Booking ${refreshed.booking_reference} is completed. Payout eligibility: ${payoutBreakdown.eligibility.payoutEligibilityStatus}.`,
+          payload: { bookingId: refreshed.id },
+        },
+        client,
+      );
+    }
+
+    const history = await repo.getStatusHistory(refreshed.id, client);
+    return {
+      ...mapBooking(refreshed),
+      payoutBreakdown,
+      statusHistory: history,
+    };
+  });
+}
+
 export async function approveInspection(
   actorUserId: string,
   bookingId: string,
@@ -1334,9 +1563,13 @@ export async function approveInspection(
       extraSetSql: "completed_at = now(), payout_eligibility_status = 'pending_clearance'",
     });
 
-    const history = await repo.getStatusHistory(updated.id, client);
+    const payoutBreakdown = await settleBookingCompletionInTx(client, updated.id);
+    const refreshed = (await repo.findBookingByIdForUpdate(client, updated.id))!;
+
+    const history = await repo.getStatusHistory(refreshed.id, client);
     return {
-      ...mapBooking(updated),
+      ...mapBooking(refreshed),
+      payoutBreakdown,
       statusHistory: history,
     };
   });

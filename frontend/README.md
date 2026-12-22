@@ -75,3 +75,10 @@ Each app is deployed as a separate Vercel project (pointed at its own root direc
 - Every app passes its role explicitly via `expectedRole` to `POST /api/v1/auth/login`; the backend rejects mismatched roles with HTTP `403`.
 - In production, each app runs on its own subdomain origin so browser storage is naturally isolated.
 - In local development (same `localhost` host across different ports), `packages/api` namespaces tokens by `NEXT_PUBLIC_APP_KEY` (`cfm_public_*`, `cfm_celebrity_*`, `cfm_manager_*`, `cfm_admin_*`) so signing into one app never overwrites or logs you into another.
+
+## Booking Flow (Request → Accept → Pay → Complete)
+
+- Customers submit booking requests on `@cfm/public` (`POST /api/v1/bookings`) with **no upfront payment required** (`bookingStatus = awaiting_talent_response`, `paymentStatus = not_required`, 48h default deadline).
+- Celebrities review requests on `@cfm/celebrity/bookings` and accept (`POST /api/v1/bookings/:id/accept`), transitioning the booking to awaiting payment (`pending_payment` / `paymentStatus = pending`).
+- Customers click **Pay Now** on `/booking/[id]` (`POST /api/v1/payments/initiate` + mock webhook capture), confirming the booking (`accepted`, `paymentStatus = paid`).
+- After the session/delivery, celebrities click **Mark Completed** (`POST /api/v1/bookings/:id/complete`), triggering automatic platform commission + GST ledger calculation and payout eligibility evaluation shown in `@cfm/celebrity/earnings`.

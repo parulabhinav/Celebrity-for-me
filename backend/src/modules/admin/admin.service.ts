@@ -6,6 +6,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '../../shared/errors/index.js';
+import { evaluatePayoutEligibilityInTx } from '../payouts/payoutEligibility.service.js';
 import { clearConfigCache } from '../platform-config/config_schema.js';
 
 export async function listAuditLogs(input: { page: number; limit: number }) {
@@ -232,6 +233,177 @@ export async function decideTalentVerification(
   });
 }
 
+export async function listPlatformConfigs() {
+  const res = await pool.query<{
+    key: string;
+    value_json: unknown;
+    description: string | null;
+    updated_at: Date;
+  }>(
+    `SELECT key, value_json, description, updated_at
+     FROM system_configurations
+     ORDER BY key ASC`,
+  );
+
+  return res.rows.map((r) => ({
+    key: r.key,
+    value: r.value_json,
+    description: r.description,
+    updatedAt: r.updated_at,
+  }));
+}
+
+export async function listPayoutBankAccountsAdmin(input: {
+  page: number;
+  limit: number;
+  status?: string;
+}) {
+  const offset = (input.page - 1) * input.limit;
+  const params: unknown[] = [];
+  const where = input.status ? `WHERE pba.verification_status = $1` : '';
+  if (input.status) params.push(input.status);
+
+  const countRes = await pool.query<{ total: string }>(
+    `SELECT COUNT(*)::text AS total FROM payout_bank_accounts pba ${where}`,
+    params,
+  );
+
+  const listParams = [...params, input.limit, offset];
+  const rowsRes = await pool.query<{
+    id: string;
+    talent_account_id: string;
+    legal_name: string;
+    user_email: string | null;
+    account_holder_name: string;
+    bank_name: string | null;
+    ifsc_code: string;
+    account_number_last4: string;
+    provider_beneficiary_id: string;
+    verification_status: string;
+    is_primary: boolean;
+    created_at: Date;
+    updated_at: Date;
+  }>(
+    `SELECT pba.id, pba.talent_account_id, ta.legal_name, u.primary_email AS user_email,
+            pba.account_holder_name, pba.bank_name, pba.ifsc_code, pba.account_number_last4,
+            pba.provider_beneficiary_id, pba.verification_status, pba.is_primary,
+            pba.created_at, pba.updated_at
+     FROM payout_bank_accounts pba
+     JOIN talent_accounts ta ON ta.id = pba.talent_account_id
+     JOIN users u ON u.id = ta.user_id
+     ${where}
+     ORDER BY CASE pba.verification_status WHEN 'pending' THEN 1 WHEN 'verified' THEN 2 ELSE 3 END, pba.created_at DESC
+     LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
+    listParams,
+  );
+
+  return {
+    items: rowsRes.rows.map((r) => ({
+      id: r.id,
+      talentAccountId: r.talent_account_id,
+      legalName: r.legal_name,
+      userEmail: r.user_email,
+      accountHolderName: r.account_holder_name,
+      bankName: r.bank_name,
+      ifscCode: r.ifsc_code,
+      accountNumberLast4: r.account_number_last4,
+      providerBeneficiaryId: r.provider_beneficiary_id,
+      verificationStatus: r.verification_status,
+      isPrimary: r.is_primary,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    })),
+    totalItems: Number(countRes.rows[0]?.total ?? '0'),
+  };
+}
+
+export async function decidePayoutBankAccount(
+  adminUserId: string,
+  bankAccountId: string,
+  input: { decision: 'approve' | 'reject'; notes?: string },
+) {
+  if (!z.string().uuid().safeParse(bankAccountId).success) {
+    throw new ValidationError('Invalid bankAccountId format', [
+      { field: 'id', issue: 'Must be a valid UUID' },
+    ]);
+  }
+
+  return withTransaction(async (client) => {
+    const bankRes = await client.query<{
+      id: string;
+      talent_account_id: string;
+      verification_status: string;
+      is_primary: boolean;
+    }>(
+      `SELECT id, talent_account_id, verification_status, is_primary
+       FROM payout_bank_accounts
+       WHERE id = $1
+       FOR UPDATE`,
+      [bankAccountId],
+    );
+    const bank = bankRes.rows[0];
+    if (!bank) {
+      throw new NotFoundError('Payout bank account not found');
+    }
+
+    const nextStatus = input.decision === 'approve' ? 'verified' : 'rejected';
+    const updatedRes = await client.query<{
+      id: string;
+      talent_account_id: string;
+      account_holder_name: string;
+      bank_name: string | null;
+      ifsc_code: string;
+      account_number_last4: string;
+      verification_status: string;
+      is_primary: boolean;
+    }>(
+      `UPDATE payout_bank_accounts
+       SET verification_status = $2
+       WHERE id = $1
+       RETURNING id, talent_account_id, account_holder_name, bank_name, ifsc_code,
+                 account_number_last4, verification_status, is_primary`,
+      [bank.id, nextStatus],
+    );
+    const updated = updatedRes.rows[0]!;
+
+    await client.query(
+      `INSERT INTO audit_logs (
+         actor_user_id, actor_role, action, resource_type, resource_id, after_state_json
+       ) VALUES ($1, 'admin', 'PAYOUT_BANK_DECIDED', 'payout_bank_account', $2, $3::jsonb)`,
+      [
+        adminUserId,
+        updated.id,
+        JSON.stringify({
+          decision: input.decision,
+          verificationStatus: nextStatus,
+          notes: input.notes ?? null,
+        }),
+      ],
+    );
+
+    // Re-evaluate completed bookings for this talent account so payout_eligibility_status reflects bank approval
+    const completedBookings = await client.query<{ id: string }>(
+      `SELECT id FROM bookings
+       WHERE talent_account_id = $1 AND booking_status = 'completed'`,
+      [updated.talent_account_id],
+    );
+    for (const row of completedBookings.rows) {
+      await evaluatePayoutEligibilityInTx(client, row.id);
+    }
+
+    return {
+      id: updated.id,
+      talentAccountId: updated.talent_account_id,
+      accountHolderName: updated.account_holder_name,
+      bankName: updated.bank_name,
+      ifscCode: updated.ifsc_code,
+      accountNumberLast4: updated.account_number_last4,
+      verificationStatus: updated.verification_status,
+      isPrimary: updated.is_primary,
+    };
+  });
+}
+
 export async function updatePlatformConfig(
   adminUserId: string,
   key: string,
@@ -246,6 +418,16 @@ export async function updatePlatformConfig(
     const parsed = z.number().int().min(24).max(48).safeParse(value);
     if (!parsed.success) {
       throw new ValidationError('talent_response_deadline_hours must be an integer between 24 and 48');
+    }
+  } else if (key === 'platform_commission_percent') {
+    const parsed = z.number().min(0).max(50).safeParse(value);
+    if (!parsed.success) {
+      throw new ValidationError('platform_commission_percent must be a number between 0 and 50');
+    }
+  } else if (key === 'gst_percent_on_commission') {
+    const parsed = z.number().min(0).max(28).safeParse(value);
+    if (!parsed.success) {
+      throw new ValidationError('gst_percent_on_commission must be a number between 0 and 28');
     }
   } else if (key === 'default_currency') {
     const parsed = z.string().length(3).safeParse(value);

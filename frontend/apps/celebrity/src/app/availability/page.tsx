@@ -15,7 +15,6 @@ import {
   publishNextWeekAvailability,
 } from '@cfm/api/portal';
 import {
-  addDaysIso,
   buildMonthGrid,
   formatDurationLabel,
   getNextWeekWindow,
@@ -43,10 +42,6 @@ export default function PortalAvailabilityPage() {
   const queryClient = useQueryClient();
 
   const nextWeekDefault = useMemo(() => getNextWeekWindow(), []);
-  const tomorrowIso = useMemo(
-    () => addDaysIso(nextWeekDefault.todayIso, 1),
-    [nextWeekDefault.todayIso],
-  );
 
   const defaultMonthParts = useMemo(() => {
     const [y, m] = nextWeekDefault.weekStartDate.split('-').map(Number);
@@ -259,15 +254,17 @@ export default function PortalAvailabilityPage() {
 
   return (
     <CelebrityShell
-      title="Next-Week Availability Calendar"
-      subtitle="Publish your upcoming Monday–Sunday schedule. Past dates, today, and tomorrow are locked to preserve concierge SLA prep time."
+      title="Upcoming Availability Calendar (Next 7 Days)"
+      subtitle="Publish your upcoming 7-day schedule starting tomorrow. Past dates and today are locked to protect booking preparation time."
     >
       {/* Prominent Next Week Publication Banner */}
       <GlassCard className="p-space-lg border border-secondary/35 bg-gradient-to-r from-secondary-fixed/40 via-surface-container-lowest/90 to-primary-fixed/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-secondary text-on-secondary text-[10px] font-bold uppercase tracking-wider">
-              Next Week Publication Window
+              {nextWeekWindow.mode === 'NEXT_MON_SUN'
+                ? 'Next Week (Mon–Sun)'
+                : 'Rolling 7-Day Window'}
             </span>
             <span
               className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
@@ -329,10 +326,10 @@ export default function PortalAvailabilityPage() {
             <GlassCard className="p-space-lg border border-outline-variant/25 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-bold text-on-surface">
-                  Next Week ({nextWeekWindow.label})
+                  Bookable Window ({nextWeekWindow.label})
                 </h3>
                 <span className="text-[11px] font-bold text-secondary">
-                  Monday – Sunday Bookable Window
+                  Rolling 7-Day Bookable Window
                 </span>
               </div>
 
@@ -397,7 +394,7 @@ export default function PortalAvailabilityPage() {
                     Month Overview
                   </h2>
                   <p className="text-xs text-on-surface-variant">
-                    Past dates, today ({nextWeekWindow.todayIso}), and tomorrow ({tomorrowIso}) are disabled.
+                    Past dates and today ({nextWeekWindow.todayIso}) are disabled.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

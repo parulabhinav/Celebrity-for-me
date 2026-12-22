@@ -53,7 +53,8 @@ const envSchema = z
     RESEND_API_KEY: z.string().optional().default(''),
     RESEND_FROM_EMAIL: z.string().trim().min(1).default('onboarding@resend.dev'),
 
-    BOOKING_FLOW_MODE: z.enum(['PAY_FIRST', 'ACCEPT_FIRST']).default('PAY_FIRST'),
+    BOOKING_FLOW_MODE: z.enum(['PAY_FIRST', 'ACCEPT_FIRST']).default('ACCEPT_FIRST'),
+    AVAILABILITY_WINDOW_MODE: z.enum(['ROLLING_7_DAYS', 'NEXT_MON_SUN']).default('ROLLING_7_DAYS'),
 
     STORAGE_PROVIDER: z.enum(['local', 'dbbyte']).default('local'),
     DBBYTE_ENDPOINT: z.string().trim().default('https://s3.dbbyte.com'),

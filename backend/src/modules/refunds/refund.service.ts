@@ -46,13 +46,15 @@ export async function initiatePartialRefundForBookingInTx(
 
   const bookingRes = await client.query<{
     platform_fee_minor: string;
+    tax_amount_minor: string;
     total_amount_minor: string;
   }>(
-    `SELECT platform_fee_minor::text, total_amount_minor::text FROM bookings WHERE id = $1`,
+    `SELECT platform_fee_minor::text, tax_amount_minor::text, total_amount_minor::text FROM bookings WHERE id = $1`,
     [input.bookingId],
   );
   const bookingRow = bookingRes.rows[0];
   const totalFeeMinor = Number(bookingRow?.platform_fee_minor ?? '0');
+  const totalTaxMinor = Number(bookingRow?.tax_amount_minor ?? '0');
   const totalAmountMinor = Number(bookingRow?.total_amount_minor ?? String(remainingRefundable));
 
   const providerResult = await provider.initiateRefund({
@@ -95,43 +97,75 @@ export async function initiatePartialRefundForBookingInTx(
     [payment.id, newRefundedTotal, nextPayStatus],
   );
 
-  const proratedFeeReversal =
-    totalFeeMinor > 0 && totalAmountMinor > 0
-      ? Math.round((input.amountMinor * totalFeeMinor) / totalAmountMinor)
-      : 0;
-  const talentReversal = input.amountMinor - proratedFeeReversal;
+  await client.query(
+    `UPDATE bookings SET payment_status = $2 WHERE id = $1`,
+    [input.bookingId, nextPayStatus === 'refunded' ? 'refunded' : 'partially_refunded'],
+  );
 
-  const entries = [
-    ...(talentReversal > 0
-      ? [
-          {
-            accountCode: 'talent_payable' as const,
-            entryType: 'partial_refund_reversal',
-            debitMinor: talentReversal,
-            creditMinor: 0,
-            description: `Reverse talent payable on partial refund (${input.reasonCode})`,
-          },
-        ]
-      : []),
-    ...(proratedFeeReversal > 0
-      ? [
-          {
-            accountCode: 'platform_fee_revenue' as const,
-            entryType: 'partial_commission_reversal',
-            debitMinor: proratedFeeReversal,
-            creditMinor: 0,
-            description: `Prorated platform fee reversal on ${input.reasonCode}`,
-          },
-        ]
-      : []),
-    {
-      accountCode: 'refund_liability' as const,
-      entryType: 'partial_refund_issued',
-      debitMinor: 0,
-      creditMinor: input.amountMinor,
-      description: `Partial refund liability recorded for ${input.reasonCode}`,
-    },
-  ];
+  const settledCheck = await client.query<{ id: string }>(
+    `SELECT id FROM financial_ledger_entries
+     WHERE booking_id = $1 AND entry_type = 'completion_escrow_release'
+     LIMIT 1`,
+    [input.bookingId],
+  );
+
+  let entries;
+  if (settledCheck.rows.length === 0) {
+    entries = [
+      {
+        accountCode: 'escrow_holding' as const,
+        entryType: 'partial_refund_reversal',
+        debitMinor: input.amountMinor,
+        creditMinor: 0,
+        description: `Release escrow for partial refund (${input.reasonCode})`,
+      },
+      {
+        accountCode: 'refund_liability' as const,
+        entryType: 'partial_refund_issued',
+        debitMinor: 0,
+        creditMinor: input.amountMinor,
+        description: `Partial refund liability recorded for ${input.reasonCode}`,
+      },
+    ];
+  } else {
+    const proratedFeeReversal =
+      totalFeeMinor > 0 && totalAmountMinor > 0
+        ? Math.round((input.amountMinor * totalFeeMinor) / totalAmountMinor)
+        : 0;
+    const talentReversal = input.amountMinor - proratedFeeReversal;
+
+    entries = [
+      ...(talentReversal > 0
+        ? [
+            {
+              accountCode: 'talent_payable' as const,
+              entryType: 'partial_refund_reversal',
+              debitMinor: talentReversal,
+              creditMinor: 0,
+              description: `Reverse talent payable on partial refund (${input.reasonCode})`,
+            },
+          ]
+        : []),
+      ...(proratedFeeReversal > 0
+        ? [
+            {
+              accountCode: 'platform_fee_revenue' as const,
+              entryType: 'partial_commission_reversal',
+              debitMinor: proratedFeeReversal,
+              creditMinor: 0,
+              description: `Prorated platform fee reversal on ${input.reasonCode}`,
+            },
+          ]
+        : []),
+      {
+        accountCode: 'refund_liability' as const,
+        entryType: 'partial_refund_issued',
+        debitMinor: 0,
+        creditMinor: input.amountMinor,
+        description: `Partial refund liability recorded for ${input.reasonCode}`,
+      },
+    ];
+  }
 
   await postJournalEntries(client, {
     bookingId: input.bookingId,
@@ -192,13 +226,15 @@ export async function initiateFullRefundForBookingInTx(
 
   const bookingRes = await client.query<{
     platform_fee_minor: string;
+    tax_amount_minor: string;
     total_amount_minor: string;
   }>(
-    `SELECT platform_fee_minor::text, total_amount_minor::text FROM bookings WHERE id = $1`,
+    `SELECT platform_fee_minor::text, tax_amount_minor::text, total_amount_minor::text FROM bookings WHERE id = $1`,
     [input.bookingId],
   );
   const bookingRow = bookingRes.rows[0];
   const totalFeeMinor = Number(bookingRow?.platform_fee_minor ?? '0');
+  const totalTaxMinor = Number(bookingRow?.tax_amount_minor ?? '0');
   const totalAmountMinor = Number(bookingRow?.total_amount_minor ?? String(remainingRefundable));
 
   const providerResult = await provider.initiateRefund({
@@ -241,44 +277,90 @@ export async function initiateFullRefundForBookingInTx(
     [payment.id, newRefundedTotal, nextPayStatus],
   );
 
-  // Prorated commission reversal + talent payable debit -> refund_liability credit
-  const proratedFeeReversal =
-    totalFeeMinor > 0 && totalAmountMinor > 0
-      ? Math.round((remainingRefundable * totalFeeMinor) / totalAmountMinor)
-      : 0;
-  const talentReversal = remainingRefundable - proratedFeeReversal;
+  await client.query(
+    `UPDATE bookings SET payment_status = $2 WHERE id = $1`,
+    [input.bookingId, nextPayStatus === 'refunded' ? 'refunded' : 'partially_refunded'],
+  );
 
-  const entries = [
-    ...(talentReversal > 0
-      ? [
-          {
-            accountCode: 'talent_payable' as const,
-            entryType: 'refund_reversal',
-            debitMinor: talentReversal,
-            creditMinor: 0,
-            description: `Reverse talent payable on ${input.reasonCode}`,
-          },
-        ]
-      : []),
-    ...(proratedFeeReversal > 0
-      ? [
-          {
-            accountCode: 'platform_fee_revenue' as const,
-            entryType: 'commission_reversal',
-            debitMinor: proratedFeeReversal,
-            creditMinor: 0,
-            description: `Reverse platform fee on ${input.reasonCode}`,
-          },
-        ]
-      : []),
-    {
-      accountCode: 'refund_liability' as const,
-      entryType: 'refund_issued',
-      debitMinor: 0,
-      creditMinor: remainingRefundable,
-      description: `Refund liability recorded for ${input.reasonCode}`,
-    },
-  ];
+  const settledCheck = await client.query<{ id: string }>(
+    `SELECT id FROM financial_ledger_entries
+     WHERE booking_id = $1 AND entry_type = 'completion_escrow_release'
+     LIMIT 1`,
+    [input.bookingId],
+  );
+
+  let entries;
+  if (settledCheck.rows.length === 0) {
+    entries = [
+      {
+        accountCode: 'escrow_holding' as const,
+        entryType: 'refund_reversal',
+        debitMinor: remainingRefundable,
+        creditMinor: 0,
+        description: `Reverse escrow holding on ${input.reasonCode}`,
+      },
+      {
+        accountCode: 'refund_liability' as const,
+        entryType: 'refund_issued',
+        debitMinor: 0,
+        creditMinor: remainingRefundable,
+        description: `Refund liability recorded for ${input.reasonCode}`,
+      },
+    ];
+  } else {
+    const proratedFeeReversal =
+      totalFeeMinor > 0 && totalAmountMinor > 0
+        ? Math.round((remainingRefundable * totalFeeMinor) / totalAmountMinor)
+        : 0;
+    const proratedTaxReversal =
+      totalTaxMinor > 0 && totalAmountMinor > 0
+        ? Math.round((remainingRefundable * totalTaxMinor) / totalAmountMinor)
+        : 0;
+    const talentReversal = remainingRefundable - proratedFeeReversal - proratedTaxReversal;
+
+    entries = [
+      ...(talentReversal > 0
+        ? [
+            {
+              accountCode: 'talent_payable' as const,
+              entryType: 'refund_reversal',
+              debitMinor: talentReversal,
+              creditMinor: 0,
+              description: `Reverse talent payable on ${input.reasonCode}`,
+            },
+          ]
+        : []),
+      ...(proratedFeeReversal > 0
+        ? [
+            {
+              accountCode: 'platform_fee_revenue' as const,
+              entryType: 'commission_reversal',
+              debitMinor: proratedFeeReversal,
+              creditMinor: 0,
+              description: `Reverse platform fee on ${input.reasonCode}`,
+            },
+          ]
+        : []),
+      ...(proratedTaxReversal > 0
+        ? [
+            {
+              accountCode: 'tax_payable' as const,
+              entryType: 'gst_reversal',
+              debitMinor: proratedTaxReversal,
+              creditMinor: 0,
+              description: `Reverse GST on ${input.reasonCode}`,
+            },
+          ]
+        : []),
+      {
+        accountCode: 'refund_liability' as const,
+        entryType: 'refund_issued',
+        debitMinor: 0,
+        creditMinor: remainingRefundable,
+        description: `Refund liability recorded for ${input.reasonCode}`,
+      },
+    ];
+  }
 
   await postJournalEntries(client, {
     bookingId: input.bookingId,

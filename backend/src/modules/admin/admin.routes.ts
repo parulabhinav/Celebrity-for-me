@@ -7,6 +7,8 @@ import * as controller from './admin.controller.js';
 import {
   ledgerQuerySchema,
   paginationQuerySchema,
+  payoutBankDecisionSchema,
+  payoutBanksQuerySchema,
   updateConfigSchema,
   verificationDecisionSchema,
   verificationsQuerySchema,
@@ -51,6 +53,23 @@ export function createAdminRouter(): Router {
     authorize(['dispute:resolve']),
     validateBody(resolveDisputeSchema),
     controller.resolveDispute,
+  );
+  router.get(
+    '/config',
+    authorize(['admin:read']),
+    controller.getConfig,
+  );
+  router.get(
+    '/payout-banks',
+    authorize(['admin:read']),
+    validateQuery(payoutBanksQuerySchema),
+    controller.getPayoutBanks,
+  );
+  router.post(
+    '/payout-banks/:id/decision',
+    authorize(['talent:verify']),
+    validateBody(payoutBankDecisionSchema),
+    controller.decidePayoutBank,
   );
   router.patch(
     '/config/:key',

@@ -12,6 +12,7 @@ import { hasAdminRole } from '@cfm/api/ProtectedRoute';
 import { listMyBookings, type BookingRecord } from '@cfm/api/bookings';
 import {
   acceptTalentBooking,
+  completeTalentBooking,
   getOwnTalentAccount,
   listAccessibleTalentProfiles,
   rejectTalentBooking,
@@ -36,7 +37,7 @@ const TABS: Array<{ key: PortalBookingTab; label: string }> = [
   { key: 'in_progress', label: 'In Progress' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'completed', label: 'Completed' },
-  { key: 'rejected_expired', label: 'Rejected / Expired' },
+  { key: 'rejected_expired', label: 'Cancelled / Rejected / Expired' },
   { key: 'all', label: 'All Bookings' },
 ];
 
@@ -207,6 +208,23 @@ function PortalBookingsContent() {
     },
   });
 
+  const completeMutation = useMutation({
+    mutationFn: (id: string) => completeTalentBooking(id, 'Marked completed via Celebrity Portal'),
+    onSuccess: (updated) => {
+      setActionMsg({
+        type: 'success',
+        text: `Booking ${updated.bookingReference} marked completed. Net payout calculated (${updated.payoutEligibilityStatus}).`,
+      });
+      queryClient.invalidateQueries({ queryKey: ['portal-bookings'] });
+    },
+    onError: (err: unknown) => {
+      setActionMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to mark booking completed.',
+      });
+    },
+  });
+
   const getDeadlineBadge = (booking: BookingRecord) => {
     if (!booking.talentResponseDeadlineAt) return 'Response window active';
     const diff = new Date(booking.talentResponseDeadlineAt).getTime() - nowMs;
@@ -316,6 +334,11 @@ function PortalBookingsContent() {
                           ? `${booking.requestedDate} ${booking.requestedSlotStart ?? ''}`
                           : scheduled.toLocaleString()}
                       </span>
+                      {booking.cancellationReason && (
+                        <span className="font-semibold text-error">
+                          Note: {booking.cancellationReason}
+                        </span>
+                      )}
                       {isActionablePending && (
                         <span className="font-bold text-secondary font-mono">
                           Countdown: {getDeadlineBadge(booking)}
@@ -358,6 +381,17 @@ function PortalBookingsContent() {
                           Reject
                         </button>
                       </>
+                    )}
+
+                    {['accepted', 'in_progress'].includes(booking.bookingStatus) && (
+                      <button
+                        type="button"
+                        disabled={completeMutation.isPending}
+                        onClick={() => completeMutation.mutate(booking.id)}
+                        className="px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-bold shadow-sm disabled:opacity-50"
+                      >
+                        {completeMutation.isPending ? 'Completing...' : 'Mark Completed'}
+                      </button>
                     )}
 
                     <Link

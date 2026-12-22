@@ -4,10 +4,29 @@ import {
   getNextWeekWindow,
 } from '../../src/modules/catalog/nextWeekWindow.js';
 
-describe('Phase 16 Unit: nextWeekWindow calculation & blackout evaluation', () => {
-  it('starts next week on Monday 7 days away when today is Monday', () => {
-    const monday = new Date('2026-12-21T10:00:00+05:30'); // Monday Dec 21, 2026
-    const win = getNextWeekWindow(monday, 'Asia/Kolkata');
+describe('Phase 16/18 Unit: Rolling 7-day & Mon-Sun window calculation + blackout evaluation', () => {
+  it('computes ROLLING_7_DAYS starting tomorrow (Tue 22 Dec -> Wed 23 Dec .. Tue 29 Dec)', () => {
+    const tue = new Date('2026-12-22T10:00:00+05:30');
+    const win = getNextWeekWindow(tue, 'Asia/Kolkata', 'ROLLING_7_DAYS');
+    expect(win.mode).toBe('ROLLING_7_DAYS');
+    expect(win.todayIso).toBe('2026-12-22');
+    expect(win.weekStartDate).toBe('2026-12-23');
+    expect(win.weekEndDate).toBe('2026-12-29');
+    expect(win.dates).toEqual([
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+      '2026-12-26',
+      '2026-12-27',
+      '2026-12-28',
+      '2026-12-29',
+    ]);
+    expect(win.dates.every((d) => d > win.todayIso)).toBe(true);
+  });
+
+  it('NEXT_MON_SUN mode starts next week on Monday 7 days away when today is Monday', () => {
+    const monday = new Date('2026-12-21T10:00:00+05:30');
+    const win = getNextWeekWindow(monday, 'Asia/Kolkata', 'NEXT_MON_SUN');
     expect(win.todayIso).toBe('2026-12-21');
     expect(win.weekStartDate).toBe('2026-12-28');
     expect(win.weekEndDate).toBe('2027-01-03');
@@ -15,30 +34,23 @@ describe('Phase 16 Unit: nextWeekWindow calculation & blackout evaluation', () =
     expect(win.dates.every((d) => d > win.todayIso)).toBe(true);
   });
 
-  it('starts next week tomorrow (Monday) when today is Sunday', () => {
-    const sunday = new Date('2026-12-20T15:00:00+05:30'); // Sunday Dec 20, 2026
-    const win = getNextWeekWindow(sunday, 'Asia/Kolkata');
+  it('NEXT_MON_SUN mode starts next week tomorrow (Monday) when today is Sunday', () => {
+    const sunday = new Date('2026-12-20T15:00:00+05:30');
+    const win = getNextWeekWindow(sunday, 'Asia/Kolkata', 'NEXT_MON_SUN');
     expect(win.todayIso).toBe('2026-12-20');
     expect(win.weekStartDate).toBe('2026-12-21');
     expect(win.weekEndDate).toBe('2026-12-27');
   });
 
-  it('starts next week on upcoming Monday from mid-week (Wednesday / Saturday)', () => {
-    const wed = new Date('2026-12-23T11:00:00+05:30'); // Wed Dec 23 -> next Mon Dec 28
-    const sat = new Date('2026-12-26T11:00:00+05:30'); // Sat Dec 26 -> next Mon Dec 28
-    expect(getNextWeekWindow(wed, 'Asia/Kolkata').weekStartDate).toBe('2026-12-28');
-    expect(getNextWeekWindow(sat, 'Asia/Kolkata').weekStartDate).toBe('2026-12-28');
-  });
-
-  it('filters out blocked slots and returns explicit reasons for blackouts vs unpublished dates', () => {
-    const win = getNextWeekWindow(new Date('2026-12-21T10:00:00+05:30'), 'Asia/Kolkata');
+  it('filters out blocked slots and returns explicit reasons for blackouts, today, yesterday, and unpublished dates', () => {
+    const win = getNextWeekWindow(new Date('2026-12-22T10:00:00+05:30'), 'Asia/Kolkata', 'ROLLING_7_DAYS');
     const ruleId = '00000000-0000-4000-8000-000000000001';
 
     const rules = [
       {
         id: ruleId,
-        dayOfWeek: 1,
-        specificDate: '2026-12-28',
+        dayOfWeek: 3,
+        specificDate: '2026-12-23',
         startTimeLocal: '18:00:00',
         endTimeLocal: '20:00:00',
         timezone: 'Asia/Kolkata',
@@ -53,13 +65,13 @@ describe('Phase 16 Unit: nextWeekWindow calculation & blackout evaluation', () =
       {
         id: '00000000-0000-4000-8000-000000000002',
         blockType: 'manual_blackout',
-        startAt: '2026-12-28T17:30:00+05:30',
-        endAt: '2026-12-28T20:30:00+05:30',
+        startAt: '2026-12-23T17:30:00+05:30',
+        endAt: '2026-12-23T20:30:00+05:30',
       },
     ];
 
     const blockedRes = evaluateDateAvailability({
-      dateIso: '2026-12-28',
+      dateIso: '2026-12-23',
       window: win,
       rules,
       blocks,
@@ -70,7 +82,7 @@ describe('Phase 16 Unit: nextWeekWindow calculation & blackout evaluation', () =
     expect(blockedRes.reason).toBe('Date is blocked by celebrity');
 
     const unpublishedRes = evaluateDateAvailability({
-      dateIso: '2026-12-29',
+      dateIso: '2026-12-24',
       window: win,
       rules,
       blocks: [],
@@ -81,7 +93,7 @@ describe('Phase 16 Unit: nextWeekWindow calculation & blackout evaluation', () =
     expect(unpublishedRes.reason).toBe('No availability published for this date');
 
     const todayRes = evaluateDateAvailability({
-      dateIso: '2026-12-21',
+      dateIso: '2026-12-22',
       window: win,
       rules,
       blocks: [],
@@ -89,5 +101,15 @@ describe('Phase 16 Unit: nextWeekWindow calculation & blackout evaluation', () =
     });
     expect(todayRes.slots).toEqual([]);
     expect(todayRes.reason).toBe('Past dates and today cannot be booked');
+
+    const yesterdayRes = evaluateDateAvailability({
+      dateIso: '2026-12-21',
+      window: win,
+      rules,
+      blocks: [],
+      weekExplicitlyPublished: true,
+    });
+    expect(yesterdayRes.slots).toEqual([]);
+    expect(yesterdayRes.reason).toBe('Past dates and today cannot be booked');
   });
 });

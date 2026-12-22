@@ -113,6 +113,13 @@ export const bookingReasonSchema = z
   .strict()
   .optional();
 
+export const completeBookingSchema = z
+  .object({
+    notes: z.string().trim().max(2000).optional(),
+  })
+  .strict()
+  .optional();
+
 export const deliverBookingSchema = z
   .object({
     deliverableType: z.enum([

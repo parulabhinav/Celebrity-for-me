@@ -17,8 +17,12 @@ export interface BookingRow {
   subtotal_amount_minor: string;
   platform_fee_minor: string;
   tax_amount_minor: string;
+  net_payout_minor?: string;
+  commission_percent?: string;
+  gst_percent_on_commission?: string;
   total_amount_minor: string;
   currency: string;
+  payment_status?: string;
   payment_confirmed_at: Date | null;
   talent_response_deadline_at: Date | null;
   talent_responded_at: Date | null;

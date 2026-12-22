@@ -130,11 +130,13 @@ const TRANSITION_GRAPH: Record<BookingState, Partial<Record<BookingState, Transi
   [BookingState.ACCEPTED]: {
     [BookingState.IN_FULFILMENT]: { allowedActors: ['talent', 'manager'] },
     [BookingState.DELIVERED]: { allowedActors: ['talent', 'manager'] },
+    [BookingState.COMPLETED]: { allowedActors: ['talent', 'manager'] },
     [BookingState.CANCELLED]: { allowedActors: ['customer', 'talent', 'manager', 'admin'] },
     [BookingState.DISPUTED]: { allowedActors: ['customer', 'talent', 'manager', 'admin'] },
   },
   [BookingState.IN_FULFILMENT]: {
     [BookingState.DELIVERED]: { allowedActors: ['talent', 'manager'] },
+    [BookingState.COMPLETED]: { allowedActors: ['talent', 'manager'] },
     [BookingState.CANCELLED]: { allowedActors: ['customer', 'talent', 'manager', 'admin'] },
     [BookingState.DISPUTED]: { allowedActors: ['customer', 'talent', 'manager', 'admin'] },
   },

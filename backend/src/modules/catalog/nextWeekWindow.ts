@@ -1,9 +1,12 @@
+export type AvailabilityWindowMode = 'ROLLING_7_DAYS' | 'NEXT_MON_SUN';
+
 export interface NextWeekWindow {
+  mode: AvailabilityWindowMode;
   todayIso: string;
-  weekStartDate: string; // Next Monday (YYYY-MM-DD)
-  weekEndDate: string; // Next Sunday (YYYY-MM-DD)
+  weekStartDate: string; // Window start (YYYY-MM-DD, >= tomorrow)
+  weekEndDate: string; // Window end (YYYY-MM-DD, 7th bookable day)
   label: string;
-  dates: string[]; // 7 YYYY-MM-DD strings from Monday to Sunday
+  dates: string[]; // 7 YYYY-MM-DD strings
 }
 
 export interface AvailabilityRuleRecord {
@@ -45,6 +48,11 @@ export interface PublicDateAvailability {
   slots: PublicTimeSlot[];
 }
 
+export function getActiveAvailabilityWindowMode(): AvailabilityWindowMode {
+  const raw = (process.env.AVAILABILITY_WINDOW_MODE ?? 'ROLLING_7_DAYS').trim().toUpperCase();
+  return raw === 'NEXT_MON_SUN' ? 'NEXT_MON_SUN' : 'ROLLING_7_DAYS';
+}
+
 export function getDateIsoInTimezone(now: Date = new Date(), timeZone = 'Asia/Kolkata'): string {
   try {
     const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -66,19 +74,29 @@ export function addDaysIso(dateIso: string, days: number): string {
 }
 
 /**
- * Computes the next publishable Monday-to-Sunday window:
- * - If today is Monday, next Monday is 7 days away.
- * - If today is Sunday, next Monday is tomorrow (1 day away).
- * - Never includes today or any past date.
+ * Computes the publishable/bookable 7-day future availability window:
+ * - ROLLING_7_DAYS (default): starts tomorrow (today + 1 day) through today + 7 days.
+ *   Example: on Tue 22 Dec -> Wed 23 Dec through Tue 29 Dec.
+ * - NEXT_MON_SUN: starts on the upcoming Monday (7 days away if Monday, 1 day away if Sunday).
+ * Never includes today or any past date.
  */
 export function getNextWeekWindow(
   now: Date = new Date(),
   timeZone = 'Asia/Kolkata',
+  modeOverride?: AvailabilityWindowMode,
 ): NextWeekWindow {
+  const mode = modeOverride ?? getActiveAvailabilityWindowMode();
   const todayIso = getDateIsoInTimezone(now, timeZone);
-  const dow = new Date(`${todayIso}T12:00:00Z`).getUTCDay(); // 0=Sun .. 6=Sat
-  const daysUntilNextMonday = dow === 0 ? 1 : 8 - dow;
-  const weekStartDate = addDaysIso(todayIso, daysUntilNextMonday);
+
+  let weekStartDate: string;
+  if (mode === 'NEXT_MON_SUN') {
+    const dow = new Date(`${todayIso}T12:00:00Z`).getUTCDay(); // 0=Sun .. 6=Sat
+    const daysUntilNextMonday = dow === 0 ? 1 : 8 - dow;
+    weekStartDate = addDaysIso(todayIso, daysUntilNextMonday);
+  } else {
+    weekStartDate = addDaysIso(todayIso, 1);
+  }
+
   const weekEndDate = addDaysIso(weekStartDate, 6);
 
   const dates: string[] = [];
@@ -92,14 +110,15 @@ export function getNextWeekWindow(
     day: '2-digit',
     month: 'short',
   });
-  const monLabel = fmtShort.format(new Date(`${weekStartDate}T12:00:00Z`));
-  const sunLabel = fmtShort.format(new Date(`${weekEndDate}T12:00:00Z`));
+  const startLabel = fmtShort.format(new Date(`${weekStartDate}T12:00:00Z`));
+  const endLabel = fmtShort.format(new Date(`${weekEndDate}T12:00:00Z`));
 
   return {
+    mode,
     todayIso,
     weekStartDate,
     weekEndDate,
-    label: `${monLabel} – ${sunLabel}`,
+    label: `${startLabel} – ${endLabel}`,
     dates,
   };
 }
@@ -118,10 +137,7 @@ function getTimezoneOffsetMs(utcGuessMs: number, timeZone: string): number {
       hour12: false,
     }).formatToParts(d);
 
-    const getNum = (type: string) => {
-      const val = Number(parts.find((p) => p.type === type)?.value ?? '0');
-      return val;
-    };
+    const getNum = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
     const year = getNum('year');
     const month = getNum('month');
     const day = getNum('day');
@@ -166,9 +182,9 @@ function fromMinutes(total: number): string {
 }
 
 function formatTime12h(hhmm: string): string {
-  const [hRaw, mRaw] = hhmm.split(':').map(Number);
-  const h = hRaw ?? 0;
-  const m = mRaw ?? 0;
+  const [hRaw, mRaw] = hhmm.split(':');
+  const h = Number(hRaw ?? 0);
+  const m = Number(mRaw ?? 0);
   const ampm = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;

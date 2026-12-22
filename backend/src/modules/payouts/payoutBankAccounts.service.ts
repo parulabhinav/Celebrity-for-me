@@ -12,6 +12,7 @@ export interface PayoutBankAccountRow {
   id: string;
   talent_account_id: string;
   account_holder_name: string;
+  bank_name?: string | null;
   ifsc_code: string;
   account_number_last4: string;
   provider_beneficiary_id: string;
@@ -26,6 +27,7 @@ function mapBankAccount(row: PayoutBankAccountRow) {
     id: row.id,
     talentAccountId: row.talent_account_id,
     accountHolderName: row.account_holder_name,
+    bankName: row.bank_name ?? null,
     ifscCode: row.ifsc_code,
     accountNumberLast4: row.account_number_last4,
     providerBeneficiaryId: row.provider_beneficiary_id,
@@ -52,6 +54,7 @@ export async function createPayoutBankAccount(
   actorUserId: string,
   input: {
     accountHolderName: string;
+    bankName?: string;
     ifscCode: string;
     accountNumber: string;
     isPrimary?: boolean;
@@ -81,13 +84,14 @@ export async function createPayoutBankAccount(
 
     const insertRes = await client.query<PayoutBankAccountRow>(
       `INSERT INTO payout_bank_accounts (
-         talent_account_id, account_holder_name, ifsc_code,
+         talent_account_id, account_holder_name, bank_name, ifsc_code,
          account_number_last4, provider_beneficiary_id, is_primary
-       ) VALUES ($1, $2, $3, $4, $5, $6)
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
       [
         talentAccountId,
         input.accountHolderName,
+        input.bankName?.trim() || null,
         input.ifscCode.toUpperCase(),
         last4,
         providerBeneficiaryId,
