@@ -26,6 +26,7 @@ export const upsertOfferingSchema = z
     expressEnabled: z.boolean().optional().default(false),
     expressDeliveryHours: z.number().int().positive().optional(),
     commercialLicenseEnabled: z.boolean().optional().default(false),
+    configJson: z.record(z.unknown()).optional(),
     pricingTiers: z
       .array(
         z

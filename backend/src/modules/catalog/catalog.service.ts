@@ -57,6 +57,7 @@ export async function upsertTalentOffering(
     expressEnabled: boolean;
     expressDeliveryHours?: number;
     commercialLicenseEnabled: boolean;
+    configJson?: Record<string, unknown>;
     pricingTiers: Array<{ tierType: string; amountMinor: number; currency: string }>;
   },
 ) {
@@ -110,7 +111,8 @@ export async function upsertTalentOffering(
              default_delivery_hours = $4,
              express_enabled = $5,
              express_delivery_hours = $6,
-             commercial_license_enabled = $7
+             commercial_license_enabled = $7,
+             config_json = COALESCE($8::jsonb, config_json)
          WHERE id = $1`,
         [
           offeringId,
@@ -120,14 +122,16 @@ export async function upsertTalentOffering(
           input.expressEnabled,
           input.expressDeliveryHours ?? null,
           input.commercialLicenseEnabled,
+          input.configJson ? JSON.stringify(input.configJson) : null,
         ],
       );
     } else {
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO talent_service_offerings (
            talent_profile_id, service_id, is_enabled, description,
-           default_delivery_hours, express_enabled, express_delivery_hours, commercial_license_enabled
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           default_delivery_hours, express_enabled, express_delivery_hours, commercial_license_enabled,
+           config_json
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
          RETURNING id`,
         [
           talentProfileId,
@@ -138,6 +142,7 @@ export async function upsertTalentOffering(
           input.expressEnabled,
           input.expressDeliveryHours ?? null,
           input.commercialLicenseEnabled,
+          JSON.stringify(input.configJson ?? {}),
         ],
       );
       offeringId = inserted.rows[0]!.id;
@@ -668,6 +673,7 @@ export async function getPublicTalentBySlug(slug: string) {
         express_enabled: boolean;
         express_delivery_hours: number | null;
         commercial_license_enabled: boolean;
+        config_json: Record<string, unknown>;
         tier_type: string | null;
         amount_minor: string | null;
         currency: string | null;
@@ -681,6 +687,7 @@ export async function getPublicTalentBySlug(slug: string) {
                 tso.express_enabled,
                 tso.express_delivery_hours,
                 tso.commercial_license_enabled,
+                tso.config_json,
                 spt.tier_type,
                 spt.amount_minor::text,
                 spt.currency
@@ -746,6 +753,7 @@ export async function getPublicTalentBySlug(slug: string) {
       expressEnabled: boolean;
       expressDeliveryHours: number | null;
       commercialLicenseEnabled: boolean;
+      configJson: Record<string, unknown>;
       pricingTiers: Array<{ tierType: string; amountMinor: number; currency: string }>;
     }
   >();
@@ -763,6 +771,7 @@ export async function getPublicTalentBySlug(slug: string) {
         expressEnabled: row.express_enabled,
         expressDeliveryHours: row.express_delivery_hours,
         commercialLicenseEnabled: row.commercial_license_enabled,
+        configJson: row.config_json ?? {},
         pricingTiers: [],
       };
       offeringsMap.set(row.offering_id, entry);

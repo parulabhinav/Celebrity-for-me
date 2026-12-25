@@ -97,9 +97,37 @@ export interface CreateShoutoutBookingInput {
   recipientName: string;
   occasion: string;
   messageContext: string;
+  licenseType?: 'personal' | 'commercial';
+  commercialBrief?: string;
+  expressDelivery?: boolean;
   requestedDate?: string;
   requestedSlotStart?: string;
   requestedSlotEnd?: string;
+}
+
+export interface QuoteRecord {
+  id: string;
+  quoteReference: string;
+  customerProfileId: string;
+  talentProfileId: string;
+  offeringId: string;
+  serviceCode: 'social_media_promotion' | 'brand_endorsement' | 'live_appearance_event';
+  status: string;
+  currentAmountMinor: number | null;
+  currency: string;
+  brief: Record<string, unknown>;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface CreateQuoteRequestInput {
+  customerProfileId: string;
+  talentProfileId: string;
+  serviceCode: 'social_media_promotion' | 'brand_endorsement' | 'live_appearance_event';
+  proposedAmountMinor?: number;
+  currency?: string;
+  brief: Record<string, unknown>;
+  notes?: string;
 }
 
 export async function getBookingFlowConfig(): Promise<{
@@ -169,8 +197,9 @@ export async function createShoutoutBooking(
         recipientName: input.recipientName,
         occasion: input.occasion,
         messageContext: input.messageContext,
-        licenseType: 'personal',
-        expressDelivery: false,
+        licenseType: input.licenseType ?? 'personal',
+        ...(input.commercialBrief ? { commercialBrief: input.commercialBrief } : {}),
+        expressDelivery: Boolean(input.expressDelivery),
       },
     },
     {
@@ -180,6 +209,26 @@ export async function createShoutoutBooking(
     },
   );
   return res.data.booking;
+}
+
+export async function createQuoteRequest(
+  input: CreateQuoteRequestInput,
+): Promise<QuoteRecord> {
+  const res = await apiClient.post<{ quote: QuoteRecord }>('/api/v1/quotes', {
+    customerProfileId: input.customerProfileId,
+    talentProfileId: input.talentProfileId,
+    serviceCode: input.serviceCode,
+    ...(input.proposedAmountMinor ? { proposedAmountMinor: input.proposedAmountMinor } : {}),
+    currency: input.currency ?? 'INR',
+    brief: input.brief,
+    ...(input.notes ? { notes: input.notes } : {}),
+  });
+  return res.data.quote;
+}
+
+export async function listMyQuotes(): Promise<QuoteRecord[]> {
+  const res = await apiClient.get<{ quotes: QuoteRecord[] }>('/api/v1/quotes');
+  return res.data.quotes;
 }
 
 export async function initiatePayment(bookingId: string): Promise<PaymentOrder> {

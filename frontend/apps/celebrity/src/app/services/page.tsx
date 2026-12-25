@@ -174,10 +174,13 @@ export default function PortalServicesPage() {
       }
 
       if (serviceCode === 'brand_endorsement') {
+        const milestoneText =
+          endorseMilestones.trim() || 'Milestone-escrowed long-term brand ambassadorship.';
         return upsertTalentOffering(primaryProfile.id, {
           serviceCode,
           isEnabled: endorseEnabled,
-          description: endorseMilestones.trim() || 'Milestone-escrowed long-term brand ambassadorship.',
+          description: milestoneText,
+          configJson: { milestoneTemplate: milestoneText },
           pricingTiers: [
             {
               tierType: 'quote_starting_guide',
@@ -192,6 +195,10 @@ export default function PortalServicesPage() {
         serviceCode: 'live_appearance_event',
         isEnabled: eventEnabled,
         description: `Private gala, keynote or red-carpet appearance (${eventDurationMins} mins • Primary TZ: ${eventTimezone}).`,
+        configJson: {
+          eventTimezone,
+          guideDurationMinutes: eventDurationMins,
+        },
         pricingTiers: [
           {
             tierType: 'quote_starting_guide',

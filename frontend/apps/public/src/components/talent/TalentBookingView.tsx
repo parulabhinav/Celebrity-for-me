@@ -10,6 +10,7 @@ import { GlassCard } from '@cfm/ui/GlassCard';
 import { InitialsAvatar, InitialsCover } from '@cfm/ui/InitialsAvatar';
 import { useWishlist } from '@cfm/api/wishlist';
 import {
+  createQuoteRequest,
   createShoutoutBooking,
   ensureCustomerProfile,
   getBookingById,
@@ -25,10 +26,13 @@ import {
   isDateWithinNextWeek,
 } from '@cfm/api/availabilityCalendar';
 import {
+  CANONICAL_SERVICE_ORDER,
+  type CanonicalServiceCode,
   formatInr,
   MAHESH_BABU_MOCK,
   mapApiProfileToTalentView,
   type PublicTalentApiResponse,
+  type TalentServiceOfferingView,
 } from '@cfm/api/mockTalents';
 
 const PURPOSE_OPTIONS = [
@@ -104,6 +108,26 @@ export function TalentBookingView({ slug }: { slug: string }) {
   }, [queryResult, slug]);
 
   const [purpose, setPurpose] = useState<string>('wish');
+  const [selectedServiceState, setSelectedServiceState] =
+    useState<CanonicalServiceCode | null>(null);
+  const [licenseType, setLicenseType] = useState<'personal' | 'commercial'>('personal');
+  const [expressDelivery, setExpressDelivery] = useState<boolean>(false);
+  const [commercialBrief, setCommercialBrief] = useState<string>('');
+  const [promoPlatform, setPromoPlatform] = useState<string>('Instagram');
+  const [promoFormat, setPromoFormat] = useState<string>('Reel / Short');
+  const [promoObjective, setPromoObjective] = useState<string>('');
+  const [promoBudgetInr, setPromoBudgetInr] = useState<string>('');
+  const [promoNoGuarantee, setPromoNoGuarantee] = useState<boolean>(false);
+  const [endorsementScope, setEndorsementScope] = useState<string>('3-Month Digital');
+  const [endorsementUsageRights, setEndorsementUsageRights] = useState<string>(
+    'India Digital + Paid Social Media',
+  );
+  const [endorsementBudgetInr, setEndorsementBudgetInr] = useState<string>('');
+  const [liveEventMode, setLiveEventMode] = useState<'online' | 'offline'>('online');
+  const [liveEventDurationMinutes, setLiveEventDurationMinutes] = useState<number>(60);
+  const [liveEventLocation, setLiveEventLocation] = useState<string>('');
+  const [liveEventDeliverables, setLiveEventDeliverables] = useState<string>('');
+  const [liveEventBudgetInr, setLiveEventBudgetInr] = useState<string>('');
   const nextWeekDefault = useMemo(() => getNextWeekWindow(), []);
   const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(() => {
     const [y, m] = nextWeekDefault.weekStartDate.split('-').map(Number);
@@ -126,6 +150,7 @@ export function TalentBookingView({ slug }: { slug: string }) {
     amountFormatted: string;
     status: string;
     isAcceptFirst?: boolean;
+    isQuoteRequest?: boolean;
     isMockPreview?: boolean;
   } | null>(null);
 
@@ -201,6 +226,139 @@ export function TalentBookingView({ slug }: { slug: string }) {
     [availabilityData?.published, nextWeekDates],
   );
 
+  const enabledOfferingMap = useMemo(() => {
+    const map = new Map<CanonicalServiceCode, TalentServiceOfferingView>();
+    for (const offering of talent?.offerings ?? []) {
+      map.set(offering.serviceCode, offering);
+    }
+    return map;
+  }, [talent?.offerings]);
+
+  const selectedServiceCode: CanonicalServiceCode = useMemo(() => {
+    if (selectedServiceState && enabledOfferingMap.has(selectedServiceState)) {
+      return selectedServiceState;
+    }
+    if (enabledOfferingMap.has('personal_video_shoutout')) {
+      return 'personal_video_shoutout';
+    }
+    const first = talent?.offerings?.[0]?.serviceCode;
+    return first ?? 'personal_video_shoutout';
+  }, [enabledOfferingMap, selectedServiceState, talent?.offerings]);
+
+  const activeOffering = enabledOfferingMap.get(selectedServiceCode) ?? null;
+
+  const dynamicPricing = useMemo(() => {
+    const fallbackInr = talent?.rateAmountInr ?? 150000;
+    if (selectedServiceCode === 'personal_video_shoutout') {
+      const effectiveLicense: 'personal' | 'commercial' =
+        licenseType === 'commercial' && activeOffering?.commercialLicenseEnabled
+          ? 'commercial'
+          : 'personal';
+      const baseInr =
+        effectiveLicense === 'commercial'
+          ? (activeOffering?.commercialBaseInr ??
+            activeOffering?.personalBaseInr ??
+            fallbackInr)
+          : (activeOffering?.personalBaseInr ?? fallbackInr);
+      const expressInr =
+        expressDelivery && activeOffering?.expressEnabled
+          ? (activeOffering.expressSurchargeInr ?? 0)
+          : 0;
+      const totalInr = baseInr + expressInr;
+      const slaHours =
+        expressInr > 0
+          ? (activeOffering?.expressDeliveryHours ?? 24)
+          : (activeOffering?.defaultDeliveryHours ?? 72);
+
+      return {
+        isQuoteBased: false,
+        baseInr,
+        expressInr,
+        guideInr: baseInr,
+        effectiveInr: totalInr,
+        effectiveLicense,
+        cardLabel:
+          effectiveLicense === 'commercial'
+            ? 'Commercial License Honorarium'
+            : 'Fixed Booking Honorarium',
+        unitLabel:
+          expressInr > 0
+            ? `INR · Express ${slaHours}h Delivery`
+            : `INR · Standard ${slaHours}h SLA`,
+      };
+    }
+
+    const guideInr = activeOffering?.startingGuideInr ?? fallbackInr;
+    if (selectedServiceCode === 'social_media_promotion') {
+      const parsed = Number(promoBudgetInr.replace(/[^0-9]/g, ''));
+      const effectiveInr = parsed > 0 ? parsed : guideInr;
+      return {
+        isQuoteBased: true,
+        baseInr: guideInr,
+        expressInr: 0,
+        guideInr,
+        effectiveInr,
+        effectiveLicense: 'personal' as const,
+        cardLabel: 'Starting Quote Guide • Promotion',
+        unitLabel: `${promoPlatform} · ${promoFormat}`,
+      };
+    }
+
+    if (selectedServiceCode === 'brand_endorsement') {
+      const parsed = Number(endorsementBudgetInr.replace(/[^0-9]/g, ''));
+      const effectiveInr = parsed > 0 ? parsed : guideInr;
+      return {
+        isQuoteBased: true,
+        baseInr: guideInr,
+        expressInr: 0,
+        guideInr,
+        effectiveInr,
+        effectiveLicense: 'commercial' as const,
+        cardLabel: 'Starting Retainer Guide • Endorsement',
+        unitLabel: endorsementScope,
+      };
+    }
+
+    const parsedLive = Number(liveEventBudgetInr.replace(/[^0-9]/g, ''));
+    const durationHours = Math.max(1, liveEventDurationMinutes / 60);
+    const offlineScaledGuide =
+      liveEventMode === 'offline'
+        ? Math.round(guideInr * (1 + Math.max(0, durationHours - 1) * 0.25))
+        : guideInr;
+    const effectiveInr = parsedLive > 0 ? parsedLive : offlineScaledGuide;
+    return {
+      isQuoteBased: true,
+      baseInr: offlineScaledGuide,
+      expressInr: 0,
+      guideInr,
+      effectiveInr,
+      effectiveLicense: 'commercial' as const,
+      cardLabel:
+        liveEventMode === 'offline'
+          ? `Starting Quote Guide • Offline ${durationHours}h`
+          : 'Starting Quote Guide • Online 1h',
+      unitLabel: `${activeOffering?.eventTimezone ?? 'Asia/Kolkata (IST)'} · ${
+        liveEventMode === 'offline'
+          ? `In-Person (${durationHours}h)`
+          : `Virtual (${liveEventDurationMinutes}m)`
+      }`,
+    };
+  }, [
+    activeOffering,
+    endorsementBudgetInr,
+    endorsementScope,
+    expressDelivery,
+    licenseType,
+    liveEventBudgetInr,
+    liveEventDurationMinutes,
+    liveEventMode,
+    promoBudgetInr,
+    promoFormat,
+    promoPlatform,
+    selectedServiceCode,
+    talent?.rateAmountInr,
+  ]);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -224,15 +382,130 @@ export function TalentBookingView({ slug }: { slug: string }) {
 
     if (!talent) return;
 
-    if (talent.isFallbackMock || !talent.hasShoutoutOffering) {
+    if (talent.isFallbackMock || !activeOffering) {
+      if (!talent.isFallbackMock && !activeOffering) {
+        setBookingError('This service offering is not currently enabled by the celebrity.');
+        return;
+      }
       setDispatchedBooking({
         id: 'cf-8812-mbabu',
         bookingReference: 'CFM-MOCK8812',
-        amountFormatted: talent.rateInrFormatted,
+        amountFormatted: formatInr(dynamicPricing.effectiveInr),
         status: 'preview_only',
+        isQuoteRequest: dynamicPricing.isQuoteBased,
         isMockPreview: true,
       });
       return;
+    }
+
+    if (selectedServiceCode !== 'personal_video_shoutout') {
+      if (selectedServiceCode === 'social_media_promotion' && !promoNoGuarantee) {
+        setBookingError(
+          'Please check the mandatory No-Guarantee Acknowledgment before requesting a Social Media Promotion quote.',
+        );
+        return;
+      }
+      if (
+        selectedServiceCode === 'live_appearance_event' &&
+        liveEventMode === 'offline' &&
+        !liveEventLocation.trim()
+      ) {
+        setBookingError(
+          'Please enter the city and venue location for an Offline In-Person appearance.',
+        );
+        return;
+      }
+
+      try {
+        setBookingProgress('Verifying patron customer profile...');
+        const customerProfileId = await ensureCustomerProfile(
+          user?.name || user?.email?.split('@')[0] || 'Patron VIP',
+        );
+
+        setBookingProgress('Submitting formal quote request...');
+        const preferredSlotSummary = activeSlot
+          ? {
+              dateIso: activeSlot.dateIso,
+              startTimeLocal: activeSlot.startTimeLocal,
+              endTimeLocal: activeSlot.endTimeLocal,
+              appearanceType: activeSlot.appearanceType,
+              location: activeSlot.location ?? null,
+            }
+          : null;
+
+        const brief: Record<string, unknown> =
+          selectedServiceCode === 'social_media_promotion'
+            ? {
+                platform: promoPlatform,
+                format: promoFormat,
+                objective: promoObjective.trim() || directives.trim(),
+                noGuaranteeAcknowledged: true,
+                startingGuideInr: dynamicPricing.guideInr,
+                proposedBudgetInr: dynamicPricing.effectiveInr,
+                directives: directives.trim(),
+                preferredSlot: preferredSlotSummary,
+              }
+            : selectedServiceCode === 'brand_endorsement'
+              ? {
+                  campaignScope: endorsementScope,
+                  usageRights: endorsementUsageRights.trim() || 'India Digital',
+                  milestoneTemplate:
+                    activeOffering.milestoneTemplate ||
+                    '30% Signing Milestone • 40% Shoot Production • 30% Campaign Launch',
+                  startingGuideInr: dynamicPricing.guideInr,
+                  proposedBudgetInr: dynamicPricing.effectiveInr,
+                  directives: directives.trim(),
+                  preferredSlot: preferredSlotSummary,
+                }
+              : {
+                  appearanceMode: liveEventMode,
+                  durationMinutes: liveEventDurationMinutes,
+                  eventTimezone: activeOffering.eventTimezone || 'Asia/Kolkata (IST)',
+                  location:
+                    liveEventMode === 'offline'
+                      ? liveEventLocation.trim()
+                      : 'Virtual / Private Video Relay',
+                  deliverables: liveEventDeliverables.trim() || directives.trim(),
+                  startingGuideInr: dynamicPricing.guideInr,
+                  estimatedGuideInr: dynamicPricing.baseInr,
+                  proposedBudgetInr: dynamicPricing.effectiveInr,
+                  directives: directives.trim(),
+                  preferredSlot: preferredSlotSummary,
+                };
+
+        const createdQuote = await createQuoteRequest({
+          customerProfileId,
+          talentProfileId: talent.id,
+          serviceCode: selectedServiceCode,
+          proposedAmountMinor: Math.max(100, Math.round(dynamicPricing.effectiveInr * 100)),
+          currency: 'INR',
+          brief,
+          notes: directives.trim() || undefined,
+        });
+
+        await queryClient.invalidateQueries({ queryKey: ['my-quotes'] });
+        setBookingProgress(null);
+        setDispatchedBooking({
+          id: createdQuote.id,
+          bookingReference: createdQuote.quoteReference,
+          amountFormatted: formatInr(
+            Math.round(
+              (createdQuote.currentAmountMinor ?? dynamicPricing.effectiveInr * 100) / 100,
+            ),
+          ),
+          status: createdQuote.status,
+          isQuoteRequest: true,
+        });
+        return;
+      } catch (err) {
+        setBookingProgress(null);
+        setBookingError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to submit quote request. Please check your inputs and try again.',
+        );
+        return;
+      }
     }
 
     try {
@@ -256,10 +529,16 @@ export function TalentBookingView({ slug }: { slug: string }) {
         talentProfileId: talent.id,
         recipientName: recipientName.trim() || 'Patron VIP',
         occasion: selectedPurpose,
+        licenseType: dynamicPricing.effectiveLicense,
+        commercialBrief:
+          dynamicPricing.effectiveLicense === 'commercial'
+            ? commercialBrief.trim() || directives.trim() || 'Commercial brand campaign usage'
+            : undefined,
+        expressDelivery: Boolean(activeOffering.expressEnabled && expressDelivery),
         requestedDate: activeSlot.dateIso,
         requestedSlotStart: activeSlot.startTimeLocal,
         requestedSlotEnd: activeSlot.endTimeLocal,
-        messageContext: `${directives.trim() || 'Personalized VIP greeting.'} [Booked Slot: ${activeSlot.dateIso} ${activeSlot.startTimeLocal}-${activeSlot.endTimeLocal}]`,
+        messageContext: `${directives.trim() || 'Personalized VIP greeting.'}${uploadedFileName ? ` [Ref File: ${uploadedFileName}]` : ''} [Booked Slot: ${activeSlot.dateIso} ${activeSlot.startTimeLocal}-${activeSlot.endTimeLocal}]`,
       });
 
       const amountFormatted = formatInr(Math.round(created.totalAmountMinor / 100));
@@ -543,29 +822,46 @@ export function TalentBookingView({ slug }: { slug: string }) {
                 </div>
               </div>
 
-              {/* Fixed Rate Card */}
+              {/* Dynamic Honorarium / Quote Guide Card */}
               <div className="p-space-md rounded-[0.75rem] bg-surface-container/60 shadow-inner flex flex-col gap-space-xs mb-space-md">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-label-caps text-label-caps text-on-surface-variant uppercase font-bold tracking-wider">
-                    Fixed Booking Honorarium
+                    {dynamicPricing.cardLabel}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-secondary-fixed/50 text-on-secondary-fixed font-label-caps text-label-caps font-bold">
-                    Sovereign Escrow
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-label-caps text-label-caps font-bold ${
+                      dynamicPricing.isQuoteBased
+                        ? 'bg-primary-fixed text-primary'
+                        : 'bg-secondary-fixed/50 text-on-secondary-fixed'
+                    }`}
+                  >
+                    {dynamicPricing.isQuoteBased ? 'Quote Required' : 'Fixed Price'}
                   </span>
                 </div>
-                <div className="flex items-baseline gap-space-xs">
+                <div className="flex items-baseline gap-space-xs flex-wrap">
                   <span className="font-display-hero text-headline-lg font-bold text-primary">
-                    {talent.rateInrFormatted}
+                    {formatInr(dynamicPricing.effectiveInr)}
                   </span>
                   <span className="font-label-md text-label-md text-on-surface-variant">
-                    INR / 10-Minute Call
+                    {dynamicPricing.unitLabel}
                   </span>
                 </div>
+                {dynamicPricing.isQuoteBased ? (
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    Starting Guide {formatInr(dynamicPricing.guideInr)} · Formal quote issued by{' '}
+                    {talent.displayName}&apos;s team before escrow funding.
+                  </p>
+                ) : dynamicPricing.expressInr > 0 ? (
+                  <p className="font-body-sm text-body-sm text-secondary font-semibold">
+                    Includes {formatInr(dynamicPricing.baseInr)} base +{' '}
+                    {formatInr(dynamicPricing.expressInr)} Express 24h priority surcharge.
+                  </p>
+                ) : null}
                 <div className="flex items-center gap-2 pt-space-xs text-on-surface-variant font-body-sm text-body-sm">
                   <span className="material-symbols-outlined text-[16px] text-primary">
                     verified_user
                   </span>
-                  <span>100% Guaranteed Refund if unfulfilled within 24h SLA.</span>
+                  <span>100% Guaranteed Escrow Protection once confirmed.</span>
                 </div>
               </div>
 
@@ -705,71 +1001,524 @@ export function TalentBookingView({ slug }: { slug: string }) {
               )}
 
               <form className="flex flex-col gap-space-lg" onSubmit={handleSubmit}>
-                {/* STEP 1: Purpose of Interaction */}
-                <div className="flex flex-col gap-space-xs">
-                  <div className="flex items-center justify-between">
+                {/* STEP 1: Primary 4-Service Selector & Service-Specific Configuration */}
+                <div className="flex flex-col gap-space-sm">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <label className="font-label-md text-label-md text-on-surface font-bold flex items-center gap-1.5">
                       <span className="w-5 h-5 rounded-full bg-secondary/15 text-secondary flex items-center justify-center font-label-caps text-label-caps">
                         1
                       </span>
-                      Purpose of Interaction
+                      Select Celebrity Service Offering
                     </label>
                     <span className="font-label-caps text-label-caps text-secondary font-semibold">
-                      Strictly Enforced Protocols
+                      {dynamicPricing.isQuoteBased
+                        ? 'Formal Quote Mandate'
+                        : 'Fixed Honorarium • Accept-First'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-xs pt-1">
-                    {PURPOSE_OPTIONS.map((option) => {
-                      const isSelected = purpose === option.value;
+
+                  {/* 4 Canonical Service Offerings */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-xs pt-1">
+                    {CANONICAL_SERVICE_ORDER.map((svcMeta) => {
+                      const offering = enabledOfferingMap.get(svcMeta.code);
+                      const isAvailable = Boolean(offering) || (talent.isFallbackMock && svcMeta.code === 'personal_video_shoutout');
+                      const isSelected = selectedServiceCode === svcMeta.code;
+                      const previewPrice = offering
+                        ? svcMeta.pricingMode === 'fixed'
+                          ? formatInr(offering.personalBaseInr ?? talent.rateAmountInr)
+                          : `From ${formatInr(offering.startingGuideInr ?? talent.rateAmountInr)}`
+                        : talent.isFallbackMock && svcMeta.code === 'personal_video_shoutout'
+                          ? talent.rateInrFormatted
+                          : 'Not Enabled';
+
                       return (
-                        <label key={option.value} className="cursor-pointer group">
-                          <input
-                            checked={isSelected}
-                            className="sr-only"
-                            name="booking_intent"
-                            type="radio"
-                            value={option.value}
-                            onChange={() => setPurpose(option.value)}
-                          />
+                        <button
+                          key={svcMeta.code}
+                          type="button"
+                          disabled={!isAvailable}
+                          onClick={() => {
+                            if (!isAvailable) return;
+                            setSelectedServiceState(svcMeta.code);
+                            setBookingError(null);
+                          }}
+                          className={`p-space-sm rounded-[0.75rem] text-left transition-all border flex items-start gap-3 ${
+                            !isAvailable
+                              ? 'bg-surface-container/35 border-outline-variant/20 text-on-surface-variant/50 cursor-not-allowed'
+                              : isSelected
+                                ? 'bg-primary-container text-white border-primary shadow-md'
+                                : 'bg-surface-container-low text-on-surface border-outline-variant/20 hover:bg-surface-container shadow-sm'
+                          }`}
+                        >
                           <div
-                            className={`h-full flex flex-col items-center justify-center p-space-sm rounded-[0.75rem] transition-all text-center ${
+                            className={`w-10 h-10 rounded-[0.6rem] flex items-center justify-center shrink-0 ${
                               isSelected
-                                ? 'bg-primary-container text-white shadow-md'
-                                : 'bg-surface-container-low text-on-surface shadow-sm group-hover:bg-surface-container'
+                                ? 'bg-white/15 text-secondary-fixed'
+                                : isAvailable
+                                  ? 'bg-secondary-fixed/50 text-secondary'
+                                  : 'bg-surface-container text-on-surface-variant/50'
                             }`}
                           >
-                            <span
-                              className={`material-symbols-outlined text-2xl mb-1 ${
-                                isSelected ? 'text-secondary-fixed' : 'text-secondary'
-                              }`}
-                            >
-                              {option.icon}
-                            </span>
-                            <span className="font-label-md text-label-md font-bold leading-tight">
-                              {option.title}
-                            </span>
-                            <span
-                              className={`font-label-caps text-label-caps mt-1 ${
-                                isSelected ? 'text-on-primary-container' : 'text-on-surface-variant'
-                              }`}
-                            >
-                              {option.subtitle}
-                            </span>
+                            <span className="material-symbols-outlined text-xl">{svcMeta.icon}</span>
                           </div>
-                        </label>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-label-md text-sm font-bold leading-tight truncate">
+                                {svcMeta.title}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 mt-1">
+                              <span
+                                className={`font-label-caps text-[10px] uppercase font-bold ${
+                                  isSelected
+                                    ? 'text-secondary-fixed'
+                                    : isAvailable
+                                      ? 'text-primary'
+                                      : 'text-on-surface-variant/60'
+                                }`}
+                              >
+                                {isAvailable ? previewPrice : 'Disabled by Talent'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                                  isSelected
+                                    ? 'bg-white/20 text-white'
+                                    : isAvailable
+                                      ? 'bg-surface-container-lowest text-on-surface-variant'
+                                      : 'bg-surface-container/70 text-on-surface-variant/60'
+                                }`}
+                              >
+                                {svcMeta.badgeLabel}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
                       );
                     })}
                   </div>
+
+                  {/* Step 1B: Conditional Service-Specific Sub-Options */}
+                  {selectedServiceCode === 'personal_video_shoutout' && (
+                    <div className="p-space-sm rounded-[0.85rem] bg-surface-container-low/75 space-y-3 border border-outline-variant/20">
+                      <div className="flex items-center justify-between">
+                        <span className="font-label-caps text-label-caps uppercase font-bold text-on-surface-variant">
+                          Shoutout Occasion &amp; License Options
+                        </span>
+                        <span className="font-label-caps text-[10px] text-primary font-bold">
+                          SLA {activeOffering?.defaultDeliveryHours ?? 72}h
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-xs">
+                        {PURPOSE_OPTIONS.map((option) => {
+                          const isSelected = purpose === option.value;
+                          return (
+                            <label key={option.value} className="cursor-pointer group">
+                              <input
+                                checked={isSelected}
+                                className="sr-only"
+                                name="booking_intent"
+                                type="radio"
+                                value={option.value}
+                                onChange={() => setPurpose(option.value)}
+                              />
+                              <div
+                                className={`h-full flex flex-col items-center justify-center p-space-sm rounded-[0.75rem] transition-all text-center ${
+                                  isSelected
+                                    ? 'bg-primary text-white shadow-md'
+                                    : 'bg-surface-container-lowest text-on-surface shadow-sm group-hover:bg-surface-container'
+                                }`}
+                              >
+                                <span
+                                  className={`material-symbols-outlined text-2xl mb-1 ${
+                                    isSelected ? 'text-secondary-fixed' : 'text-secondary'
+                                  }`}
+                                >
+                                  {option.icon}
+                                </span>
+                                <span className="font-label-md text-label-md font-bold leading-tight">
+                                  {option.title}
+                                </span>
+                                <span
+                                  className={`font-label-caps text-label-caps mt-1 ${
+                                    isSelected ? 'text-on-primary/80' : 'text-on-surface-variant'
+                                  }`}
+                                >
+                                  {option.subtitle}
+                                </span>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <div className="flex items-center gap-2 bg-surface-container-lowest rounded-[0.75rem] p-2.5 border border-outline-variant/20">
+                          <button
+                            type="button"
+                            onClick={() => setLicenseType('personal')}
+                            className={`flex-1 py-2 px-3 rounded-[0.55rem] text-xs font-bold transition-all ${
+                              dynamicPricing.effectiveLicense === 'personal'
+                                ? 'bg-primary text-white shadow-sm'
+                                : 'text-on-surface-variant hover:bg-surface-container'
+                            }`}
+                          >
+                            Personal ({formatInr(activeOffering?.personalBaseInr ?? talent.rateAmountInr)})
+                          </button>
+                          {activeOffering?.commercialLicenseEnabled ? (
+                            <button
+                              type="button"
+                              onClick={() => setLicenseType('commercial')}
+                              className={`flex-1 py-2 px-3 rounded-[0.55rem] text-xs font-bold transition-all ${
+                                dynamicPricing.effectiveLicense === 'commercial'
+                                  ? 'bg-secondary text-white shadow-sm'
+                                  : 'text-on-surface-variant hover:bg-surface-container'
+                              }`}
+                            >
+                              Commercial (
+                              {formatInr(
+                                activeOffering.commercialBaseInr ??
+                                  activeOffering.personalBaseInr ??
+                                  talent.rateAmountInr,
+                              )}
+                              )
+                            </button>
+                          ) : (
+                            <span className="px-2 text-[10px] font-bold text-on-surface-variant/70">
+                              Personal Only
+                            </span>
+                          )}
+                        </div>
+
+                        <label
+                          className={`flex items-center justify-between gap-2 p-2.5 rounded-[0.75rem] border transition-all ${
+                            activeOffering?.expressEnabled
+                              ? expressDelivery
+                                ? 'bg-secondary-fixed/50 border-secondary text-on-secondary-fixed cursor-pointer'
+                                : 'bg-surface-container-lowest border-outline-variant/20 text-on-surface cursor-pointer'
+                              : 'bg-surface-container/40 border-outline-variant/15 text-on-surface-variant/55 cursor-not-allowed'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              disabled={!activeOffering?.expressEnabled}
+                              checked={Boolean(activeOffering?.expressEnabled && expressDelivery)}
+                              onChange={(e) => setExpressDelivery(e.target.checked)}
+                              className="h-4 w-4 accent-primary"
+                            />
+                            <div>
+                              <span className="block text-xs font-bold">
+                                Express {activeOffering?.expressDeliveryHours ?? 24}h Delivery
+                              </span>
+                              <span className="block text-[10px] opacity-80">
+                                {activeOffering?.expressEnabled
+                                  ? `+${formatInr(activeOffering.expressSurchargeInr ?? 0)} priority turnaround`
+                                  : 'Express delivery not offered'}
+                              </span>
+                            </div>
+                          </div>
+                        </label>
+                      </div>
+
+                      {dynamicPricing.effectiveLicense === 'commercial' && (
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase text-on-surface-variant mb-1">
+                            Commercial License Usage Scope
+                          </label>
+                          <input
+                            type="text"
+                            value={commercialBrief}
+                            onChange={(e) => setCommercialBrief(e.target.value)}
+                            placeholder="Company name, campaign usage channels, and duration..."
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs text-on-surface border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedServiceCode === 'social_media_promotion' && (
+                    <div className="p-space-sm rounded-[0.85rem] bg-surface-container-low/75 space-y-3 border border-outline-variant/20">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="font-label-caps text-label-caps uppercase font-bold text-primary">
+                          Creator Mandate Details (Quote Guide: {formatInr(dynamicPricing.guideInr)})
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Platform
+                          </label>
+                          <select
+                            value={promoPlatform}
+                            onChange={(e) => setPromoPlatform(e.target.value)}
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          >
+                            <option value="Instagram">Instagram</option>
+                            <option value="YouTube">YouTube</option>
+                            <option value="X / Twitter">X / Twitter</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Deliverable Format
+                          </label>
+                          <select
+                            value={promoFormat}
+                            onChange={(e) => setPromoFormat(e.target.value)}
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          >
+                            <option value="Reel / Short">Reel / Short</option>
+                            <option value="Dedicated Post">Dedicated Post</option>
+                            <option value="Story Mention">Story Mention</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Proposed Budget (INR)
+                          </label>
+                          <input
+                            type="number"
+                            min={1000}
+                            value={promoBudgetInr}
+                            onChange={(e) => setPromoBudgetInr(e.target.value)}
+                            placeholder={String(dynamicPricing.guideInr)}
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                          Campaign Objective &amp; Product Details
+                        </label>
+                        <input
+                          type="text"
+                          value={promoObjective}
+                          onChange={(e) => setPromoObjective(e.target.value)}
+                          placeholder="Product launch teaser, brand handle tags, key talking points..."
+                          className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs text-on-surface border border-outline-variant/30"
+                        />
+                      </div>
+                      <label className="flex items-start gap-2.5 p-2.5 rounded-[0.65rem] bg-secondary-fixed/40 border border-secondary/30 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={promoNoGuarantee}
+                          onChange={(e) => setPromoNoGuarantee(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-primary"
+                        />
+                        <span className="text-xs text-on-secondary-fixed leading-relaxed">
+                          <strong>No-Guarantee Acknowledgment:</strong> Sponsored posts commit strictly to agreed creative publication without guaranteed views, likes, conversions, or algorithmic ROI.
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
+                  {selectedServiceCode === 'brand_endorsement' && (
+                    <div className="p-space-sm rounded-[0.85rem] bg-surface-container-low/75 space-y-3 border border-outline-variant/20">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="font-label-caps text-label-caps uppercase font-bold text-primary">
+                          Multi-Milestone Endorsement (Starting Guide: {formatInr(dynamicPricing.guideInr)})
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Campaign Term
+                          </label>
+                          <select
+                            value={endorsementScope}
+                            onChange={(e) => setEndorsementScope(e.target.value)}
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          >
+                            <option value="3-Month Digital">3-Month Digital</option>
+                            <option value="6-Month Omnichannel">6-Month Omnichannel</option>
+                            <option value="12-Month Ambassador">12-Month Ambassador</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Usage Rights
+                          </label>
+                          <input
+                            type="text"
+                            value={endorsementUsageRights}
+                            onChange={(e) => setEndorsementUsageRights(e.target.value)}
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Proposed Retainer (INR)
+                          </label>
+                          <input
+                            type="number"
+                            min={10000}
+                            value={endorsementBudgetInr}
+                            onChange={(e) => setEndorsementBudgetInr(e.target.value)}
+                            placeholder={String(dynamicPricing.guideInr)}
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          />
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-[0.65rem] bg-surface-container-lowest border border-outline-variant/25">
+                        <span className="block text-[10px] font-bold uppercase text-secondary">
+                          Escrow Milestone Structure Preview
+                        </span>
+                        <p className="text-xs font-medium text-on-surface mt-0.5">
+                          {activeOffering?.milestoneTemplate ||
+                            '30% Signing Milestone • 40% Shoot Production • 30% Campaign Launch'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedServiceCode === 'live_appearance_event' && (
+                    <div className="p-space-sm rounded-[0.85rem] bg-surface-container-low/75 space-y-3 border border-outline-variant/20">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="font-label-caps text-label-caps uppercase font-bold text-primary">
+                          Live Appearance &amp; Keynote (Guide: {formatInr(dynamicPricing.guideInr)})
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-surface-container-lowest text-[10px] font-bold text-on-surface-variant">
+                          {activeOffering?.eventTimezone || 'Asia/Kolkata (IST)'} · Guide{' '}
+                          {activeOffering?.guideDurationMinutes ?? 90} mins
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLiveEventMode('online');
+                            setLiveEventDurationMinutes(60);
+                          }}
+                          className={`p-2.5 rounded-[0.65rem] border text-left transition-all ${
+                            liveEventMode === 'online'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-surface-container-lowest text-on-surface border-outline-variant/25'
+                          }`}
+                        >
+                          <span className="block text-xs font-bold">Online Keynote / Interactive</span>
+                          <span className="block text-[10px] opacity-80">
+                            Virtual 1 hr (60 mins) appearance
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLiveEventMode('offline');
+                            if (liveEventDurationMinutes < 120) {
+                              setLiveEventDurationMinutes(180);
+                            }
+                          }}
+                          className={`p-2.5 rounded-[0.65rem] border text-left transition-all ${
+                            liveEventMode === 'offline'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-surface-container-lowest text-on-surface border-outline-variant/25'
+                          }`}
+                        >
+                          <span className="block text-xs font-bold">Offline In-Person Appearance</span>
+                          <span className="block text-[10px] opacity-80">
+                            2–5 hrs venue mandate + security protocol
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Duration
+                          </label>
+                          {liveEventMode === 'online' ? (
+                            <select
+                              value={liveEventDurationMinutes}
+                              onChange={(e) => setLiveEventDurationMinutes(Number(e.target.value))}
+                              className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                            >
+                              <option value={60}>1 Hour (60 mins)</option>
+                              <option value={90}>1.5 Hours (90 mins)</option>
+                              <option value={120}>2 Hours (120 mins)</option>
+                            </select>
+                          ) : (
+                            <select
+                              value={liveEventDurationMinutes}
+                              onChange={(e) => setLiveEventDurationMinutes(Number(e.target.value))}
+                              className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                            >
+                              <option value={120}>2 Hours (120 mins)</option>
+                              <option value={180}>3 Hours (180 mins)</option>
+                              <option value={240}>4 Hours (240 mins)</option>
+                              <option value={300}>5 Hours (300 mins)</option>
+                            </select>
+                          )}
+                        </div>
+                        {liveEventMode === 'offline' ? (
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                              City &amp; Venue Location *
+                            </label>
+                            <input
+                              type="text"
+                              value={liveEventLocation}
+                              onChange={(e) => setLiveEventLocation(e.target.value)}
+                              placeholder="e.g. Taj Krishna, Hyderabad"
+                              className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                              Deliverables Summary
+                            </label>
+                            <input
+                              type="text"
+                              value={liveEventDeliverables}
+                              onChange={(e) => setLiveEventDeliverables(e.target.value)}
+                              placeholder="Keynote + Q&A moderation"
+                              className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs text-on-surface border border-outline-variant/30"
+                            />
+                          </div>
+                        )}
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            Proposed Fee (INR)
+                          </label>
+                          <input
+                            type="number"
+                            min={10000}
+                            value={liveEventBudgetInr}
+                            onChange={(e) => setLiveEventBudgetInr(e.target.value)}
+                            placeholder={String(dynamicPricing.baseInr)}
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-on-surface border border-outline-variant/30"
+                          />
+                        </div>
+                      </div>
+                      {liveEventMode === 'offline' && (
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">
+                            On-Site Program &amp; Protocol Notes
+                          </label>
+                          <input
+                            type="text"
+                            value={liveEventDeliverables}
+                            onChange={(e) => setLiveEventDeliverables(e.target.value)}
+                            placeholder="Ribbon cutting, stage keynote, meet & greet expectations..."
+                            className="w-full rounded-[0.65rem] bg-surface-container-lowest px-3 py-2 text-xs text-on-surface border border-outline-variant/30"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* STEP 2: Real Published Next-Week Calendar & Slot Selection */}
                 <div className="flex flex-col gap-space-xs">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <label className="font-label-md text-label-md text-on-surface font-bold flex items-center gap-1.5">
                       <span className="w-5 h-5 rounded-full bg-secondary/15 text-secondary flex items-center justify-center font-label-caps text-label-caps">
                         2
                       </span>
-                      Select Date &amp; Availability Slot
+                      {dynamicPricing.isQuoteBased
+                        ? 'Preferred Window (Optional for Quote)'
+                        : 'Select Date & Availability Slot'}
                     </label>
                     <span className="font-label-caps text-label-caps text-primary font-bold">
                       Bookable Window ({nextWeekWindow.label})
@@ -952,12 +1701,26 @@ export function TalentBookingView({ slug }: { slug: string }) {
                                   name="time_slot"
                                   type="radio"
                                   value={`${slot.startTimeLocal}-${slot.endTimeLocal}`}
-                                  onChange={() =>
+                                  onChange={() => {
                                     setSelectedSlotRange({
                                       start: slot.startTimeLocal,
                                       end: slot.endTimeLocal,
-                                    })
-                                  }
+                                    });
+                                    if (selectedServiceCode === 'live_appearance_event') {
+                                      if (slot.appearanceType === 'offline') {
+                                        setLiveEventMode('offline');
+                                        setLiveEventDurationMinutes(
+                                          Math.min(300, Math.max(120, slot.durationMinutes || 120)),
+                                        );
+                                        if (slot.location) {
+                                          setLiveEventLocation(slot.location);
+                                        }
+                                      } else {
+                                        setLiveEventMode('online');
+                                        setLiveEventDurationMinutes(slot.durationMinutes || 60);
+                                      }
+                                    }
+                                  }}
                                 />
                                 <div
                                   className={`p-2.5 rounded-[0.5rem] transition-all text-left shadow-sm border ${
@@ -1104,39 +1867,92 @@ export function TalentBookingView({ slug }: { slug: string }) {
 
                 {/* Escrow Cost Ledger Breakdown */}
                 <div className="p-space-md rounded-[0.75rem] bg-surface-container/70 shadow-inner flex flex-col gap-space-xs">
-                  <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-                    <span>10-Minute Virtual Session (Honorarium)</span>
-                    <span className="font-semibold text-on-surface">
-                      {talent.rateInrFormatted} INR
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-                    <span className="flex items-center gap-1">
-                      Celebrityforme 256-Bit Escrow Vault Protocol
-                      <span className="material-symbols-outlined text-[14px] text-primary">
-                        info
-                      </span>
-                    </span>
-                    <span className="text-secondary font-bold">FREE (Waived)</span>
-                  </div>
-                  <div className="pt-space-xs mt-space-xs flex items-center justify-between">
-                    <div className="flex flex-col">
-                      <span className="font-headline-sm text-headline-sm text-primary font-bold">
-                        Total Payable
-                      </span>
-                      <span className="font-label-caps text-label-caps text-on-surface-variant">
-                        Full Escrow Protection Guaranteed
-                      </span>
-                    </div>
-                    <div className="flex flex-col items-end">
-                      <span className="font-headline-lg text-headline-lg text-primary font-bold">
-                        {talent.rateInrFormatted}
-                      </span>
-                      <span className="font-label-caps text-label-caps text-secondary uppercase font-bold">
-                        Inclusive of all agency levies
-                      </span>
-                    </div>
-                  </div>
+                  {dynamicPricing.isQuoteBased ? (
+                    <>
+                      <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                        <span>Starting Quote Guide</span>
+                        <span className="font-semibold text-on-surface">
+                          {formatInr(dynamicPricing.guideInr)} INR
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                        <span>Proposed Offer ({dynamicPricing.unitLabel})</span>
+                        <span className="font-semibold text-primary">
+                          {formatInr(dynamicPricing.effectiveInr)} INR
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                        <span>Celebrityforme 256-Bit Escrow Vault</span>
+                        <span className="text-secondary font-bold">Activated on Quote Accept</span>
+                      </div>
+                      <div className="pt-space-xs mt-space-xs flex items-center justify-between">
+                        <div className="flex flex-col">
+                          <span className="font-headline-sm text-headline-sm text-primary font-bold">
+                            Formal Quote Request
+                          </span>
+                          <span className="font-label-caps text-label-caps text-on-surface-variant">
+                            Zero charge until celebrity sends final quote &amp; you approve
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-end">
+                          <span className="font-headline-lg text-headline-lg text-primary font-bold">
+                            {formatInr(dynamicPricing.effectiveInr)}
+                          </span>
+                          <span className="font-label-caps text-label-caps text-secondary uppercase font-bold">
+                            Quote Guide / Offer
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                        <span>
+                          {dynamicPricing.effectiveLicense === 'commercial'
+                            ? 'Commercial Shoutout License Base'
+                            : 'Personal Video Shoutout Honorarium'}
+                        </span>
+                        <span className="font-semibold text-on-surface">
+                          {formatInr(dynamicPricing.baseInr)} INR
+                        </span>
+                      </div>
+                      {dynamicPricing.expressInr > 0 && (
+                        <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                          <span>Express Priority Turnaround</span>
+                          <span className="font-semibold text-secondary">
+                            + {formatInr(dynamicPricing.expressInr)} INR
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                        <span className="flex items-center gap-1">
+                          Celebrityforme 256-Bit Escrow Vault Protocol
+                          <span className="material-symbols-outlined text-[14px] text-primary">
+                            info
+                          </span>
+                        </span>
+                        <span className="text-secondary font-bold">FREE (Waived)</span>
+                      </div>
+                      <div className="pt-space-xs mt-space-xs flex items-center justify-between">
+                        <div className="flex flex-col">
+                          <span className="font-headline-sm text-headline-sm text-primary font-bold">
+                            Total Payable
+                          </span>
+                          <span className="font-label-caps text-label-caps text-on-surface-variant">
+                            Full Escrow Protection Guaranteed
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-end">
+                          <span className="font-headline-lg text-headline-lg text-primary font-bold">
+                            {formatInr(dynamicPricing.effectiveInr)}
+                          </span>
+                          <span className="font-label-caps text-label-caps text-secondary uppercase font-bold">
+                            Inclusive of all agency levies
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Primary Action Button */}
@@ -1144,22 +1960,26 @@ export function TalentBookingView({ slug }: { slug: string }) {
                   <button
                     disabled={
                       Boolean(bookingProgress) ||
-                      (!talent.isFallbackMock && (!hasAnyPublishedNextWeekSlots || !activeSlot))
+                      (!talent.isFallbackMock &&
+                        !dynamicPricing.isQuoteBased &&
+                        (!hasAnyPublishedNextWeekSlots || !activeSlot))
                     }
                     className="w-full py-4 px-6 rounded-full bg-gradient-to-r from-primary-container via-primary to-primary-container text-white font-label-lg text-label-lg font-bold shadow-xl hover:shadow-2xl hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-space-sm disabled:opacity-55 disabled:cursor-not-allowed"
                     type="submit"
                   >
                     <span className="material-symbols-outlined text-2xl text-secondary-fixed">
-                      lock_clock
+                      {dynamicPricing.isQuoteBased ? 'request_quote' : 'lock_clock'}
                     </span>
                     <span>
                       {bookingProgress
                         ? bookingProgress
                         : !isAuthenticated
-                          ? 'Sign In & Submit Booking Request'
-                          : isAcceptFirst
-                            ? 'Submit Booking Request (No Payment Required Now)'
-                            : 'Submit Booking Request'}
+                          ? 'Sign In & Submit Request'
+                          : dynamicPricing.isQuoteBased
+                            ? 'Request Formal Quote (No Payment Now)'
+                            : isAcceptFirst
+                              ? 'Submit Booking Request (No Payment Required Now)'
+                              : 'Submit Booking Request'}
                     </span>
                     <span className="material-symbols-outlined text-xl">arrow_forward</span>
                   </button>
@@ -1216,12 +2036,16 @@ export function TalentBookingView({ slug }: { slug: string }) {
               </div>
               <div className="flex flex-col flex-1">
                 <span className="font-label-caps text-label-caps uppercase tracking-wider text-secondary font-bold">
-                  Booking Dispatched • {dispatchedBooking.bookingReference}
+                  {dispatchedBooking.isQuoteRequest
+                    ? `Quote Request Dispatched • ${dispatchedBooking.bookingReference}`
+                    : `Booking Dispatched • ${dispatchedBooking.bookingReference}`}
                 </span>
                 <h4 className="font-headline-sm text-headline-sm text-primary font-bold">
-                  {dispatchedBooking.isAcceptFirst
-                    ? 'Request Sent'
-                    : `Hold Placed: ${dispatchedBooking.amountFormatted} INR`}
+                  {dispatchedBooking.isQuoteRequest
+                    ? 'Quote Request Sent'
+                    : dispatchedBooking.isAcceptFirst
+                      ? 'Request Sent'
+                      : `Hold Placed: ${dispatchedBooking.amountFormatted} INR`}
                 </h4>
                 <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
                   {dispatchedBooking.isMockPreview ? (
@@ -1234,6 +2058,10 @@ export function TalentBookingView({ slug }: { slug: string }) {
                         dev-verified-star
                       </Link>{' '}
                       to persist a live booking in PostgreSQL.
+                    </>
+                  ) : dispatchedBooking.isQuoteRequest ? (
+                    <>
+                      Quote request sent — celebrity will respond with a formal quote ({dispatchedBooking.amountFormatted} proposed guide).
                     </>
                   ) : dispatchedBooking.isAcceptFirst ? (
                     <>
@@ -1258,12 +2086,14 @@ export function TalentBookingView({ slug }: { slug: string }) {
                   <Link
                     className="px-4 py-1.5 rounded-full bg-surface-container text-on-surface font-label-md text-label-md font-bold"
                     href={
-                      dispatchedBooking.isMockPreview
-                        ? '/booking/cf-8812-mbabu/session'
-                        : `/booking/${dispatchedBooking.id}`
+                      dispatchedBooking.isQuoteRequest
+                        ? '/my-bookings'
+                        : dispatchedBooking.isMockPreview
+                          ? '/booking/cf-8812-mbabu/session'
+                          : `/booking/${dispatchedBooking.id}`
                     }
                   >
-                    View Booking Status
+                    {dispatchedBooking.isQuoteRequest ? 'View My Quotes' : 'View Booking Status'}
                   </Link>
                 </div>
               </div>

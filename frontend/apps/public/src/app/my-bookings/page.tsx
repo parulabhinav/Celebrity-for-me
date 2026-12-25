@@ -15,10 +15,12 @@ import {
   getBookingById,
   listDiscoveryTalents,
   listMyBookings,
+  listMyQuotes,
   type BookingRecord,
+  type QuoteRecord,
 } from '@cfm/api/bookings';
 import { evaluateSessionWindow, getBookingScheduledAt } from '@cfm/api/sessionWindow';
-import { formatInr } from '@cfm/api/mockTalents';
+import { CANONICAL_SERVICE_ORDER, formatInr } from '@cfm/api/mockTalents';
 
 type BookingTab = 'all' | 'pending' | 'active' | 'completed';
 
@@ -217,6 +219,12 @@ function MyBookingsContent() {
     queryFn: listMyBookings,
   });
 
+  const { data: quotes } = useQuery({
+    queryKey: ['my-quotes'],
+    queryFn: listMyQuotes,
+    retry: false,
+  });
+
   const { data: talentsData } = useQuery({
     queryKey: ['discovery-talents-lookup'],
     queryFn: () => listDiscoveryTalents({ limit: 50 }),
@@ -362,6 +370,63 @@ function MyBookingsContent() {
               talentName={talentNameMap.get(booking.talentProfileId) ?? 'Verified Celebrity'}
             />
           ))}
+        </div>
+      )}
+
+      {(quotes?.length ?? 0) > 0 && (
+        <div className="space-y-space-sm pt-space-md">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <span className="font-label-caps text-label-caps uppercase tracking-widest text-secondary font-bold">
+                Formal Mandate Proposals
+              </span>
+              <h2 className="font-headline-sm text-headline-sm text-primary font-bold">
+                Submitted Quote Requests ({quotes?.length ?? 0})
+              </h2>
+            </div>
+          </div>
+
+          <div className="space-y-space-sm">
+            {(quotes ?? []).map((quote: QuoteRecord) => {
+              const serviceTitle =
+                CANONICAL_SERVICE_ORDER.find((s) => s.code === quote.serviceCode)?.title ??
+                quote.serviceCode.replace(/_/g, ' ');
+              const guideInr =
+                typeof quote.currentAmountMinor === 'number'
+                  ? formatInr(Math.round(quote.currentAmountMinor / 100))
+                  : 'Custom Guide';
+              const talentLabel = talentNameMap.get(quote.talentProfileId) ?? 'Verified Celebrity';
+              return (
+                <GlassCard
+                  key={quote.id}
+                  surface="1"
+                  className="p-space-md rounded-[1rem] flex flex-col md:flex-row md:items-center justify-between gap-space-sm"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-label-caps text-label-caps uppercase font-bold text-secondary">
+                        {quote.quoteReference}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary font-label-caps text-[10px] font-bold uppercase">
+                        {quote.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <h3 className="font-headline-sm text-headline-sm text-primary font-bold">
+                      {talentLabel} — {serviceTitle}
+                    </h3>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      Proposed Budget: <strong className="text-primary">{guideInr}</strong> · Submitted{' '}
+                      {new Date(quote.createdAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </p>
+                  </div>
+                </GlassCard>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

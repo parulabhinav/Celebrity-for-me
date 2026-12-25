@@ -316,6 +316,7 @@ export async function upsertTalentOffering(
     expressEnabled?: boolean;
     expressDeliveryHours?: number;
     commercialLicenseEnabled?: boolean;
+    configJson?: Record<string, unknown>;
     pricingTiers: Array<{ tierType: string; amountMinor: number; currency: string }>;
   },
 ) {
